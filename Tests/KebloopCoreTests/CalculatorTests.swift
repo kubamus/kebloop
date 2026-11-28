@@ -79,6 +79,30 @@ final class CalculatorTests: XCTestCase {
         XCTAssertEqual(try result(for: "10 GBP to GBP"), "10.00 GBP")
     }
 
+    func testVolumeConversionsDistinguishUSAndImperialMeasuresAndAcceptFractions() throws {
+        XCTAssertEqual(try result(for: "1/2 cup to tbsp"), "8 tbsp")
+        XCTAssertEqual(try result(for: "1 1/2 cups in mL"), "354.88235475 mL")
+        XCTAssertEqual(try result(for: "-1 1/2 cups to tbsp"), "-24 tbsp")
+        XCTAssertEqual(try result(for: "1 tbsp + 3 tsp to tsp"), "6 tsp")
+        XCTAssertEqual(try result(for: "5 gal to L"), "18.92705892 L")
+        XCTAssertEqual(try result(for: "5 imperial gal to L"), "22.73045 L")
+        XCTAssertEqual(try result(for: "1 L to m³"), "0.001 m³")
+        XCTAssertEqual(try result(for: "1 US gallon to US fluid ounces"), "128 US fl oz")
+        guard case .failure = calculator.evaluate("1 oz to mL") else {
+            return XCTFail("A mass ounce should not be treated as a fluid ounce")
+        }
+    }
+
+    func testSpeedPressureAndAreaConversions() throws {
+        XCTAssertEqual(try result(for: "60 mph to km/h"), "96.56064 km/h")
+        XCTAssertEqual(try result(for: "10 knots to kph"), "18.52 km/h")
+        XCTAssertEqual(try result(for: "10 m/s to kilometers per hour"), "36 km/h")
+        XCTAssertEqual(try result(for: "1 atm to kPa"), "101.325 kPa")
+        XCTAssertEqual(try result(for: "100 psi to bar"), "6.89475729317 bar")
+        XCTAssertEqual(try result(for: "1 acre to m²"), "4046.8564224 m²")
+        XCTAssertEqual(try result(for: "100 ft^2 to square meters"), "9.290304 m²")
+    }
+
     func testDurationConversionsAndMixedUnitArithmetic() throws {
         XCTAssertEqual(try result(for: "90 minutes to hours"), "1.5 h")
         XCTAssertEqual(try result(for: "2 weeks in seconds"), "1209600 s")

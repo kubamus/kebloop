@@ -25,10 +25,9 @@ final class WorkflowCommandTests: XCTestCase {
         let commands: [LauncherCommand] = [.newFile, .windowSearch, .menuSearch, .calendar, .joinNextMeeting, .selectedText,
             .raycastImport, .raycastExtensions, .windowLayouts]
         launcher.show()
-        launcher.setQuery("")
+        XCTAssertFalse(launcher.resultIdentifiers.contains { $0.hasPrefix("command:") })
+        launcher.setQuery("browse commands")
         XCTAssertTrue(launcher.resultIdentifiers.contains("command:browse"))
-        XCTAssertLessThanOrEqual(launcher.resultIdentifiers.filter { $0.hasPrefix("command:") }.count, 12,
-                       "The empty panel must not build every command row as the registry grows")
         var invoked: [LauncherCommand] = []
         launcher.onCommand = { invoked.append($0) }
         for command in commands {

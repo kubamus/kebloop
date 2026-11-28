@@ -306,20 +306,10 @@ struct SettingsView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
                 }
 
-                Section(L("Empty launcher")) {
-                    Picker(L("Show when search is empty"), selection: $personalization.settings.emptyMode) {
-                        Text(L("Frequent apps")).tag("frequent")
-                        Text(L("Recent apps")).tag("recent")
-                        Text(L("Pinned favorites")).tag("favorites")
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel(L("Empty launcher results"))
-                }
-
                 Section(L("Pinned favorites")) {
                     VStack(alignment: .leading, spacing: 8) {
                         if personalization.pins.isEmpty {
-                            Text(L("Pin supported results with ⌘K in the launcher. Favorites appear here and can be shown when search is empty."))
+                            Text(L("Pin supported results with ⌘K in the launcher. Favorites appear here."))
                                 .font(.callout).foregroundStyle(.secondary)
                         } else {
                             ForEach(personalization.pins) { pin in

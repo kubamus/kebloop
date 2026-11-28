@@ -4,7 +4,7 @@ import Combine
 
 // Raw values are persisted identifiers; keep them stable across releases.
 enum LauncherCommand: String, CaseIterable, Identifiable {
-    case newFile
+    case newFile, converter
     case newNote, windowSearch, menuSearch, calendar, joinNextMeeting, selectedText, notes, dictionary, dictation, raycastImport, raycastExtensions, windowLayouts
     case lock, sleep, restart, logOut, toggleMute, toggleAppearance, leftHalf, rightHalf, maximizeWindow, centerWindow, restoreWindow, nextDisplay, calculationHistory
     case topHalf, bottomHalf, topLeftQuarter, topRightQuarter, bottomLeftQuarter, bottomRightQuarter, leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds, previousDisplay
@@ -50,6 +50,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .rightTwoThirds: L("Right Two Thirds")
         case .previousDisplay: L("Move to Previous Display")
         case .calculationHistory: L("Calculator History")
+        case .converter: L("Convert Currency and Units")
 
         case .snippets: L("Snippets")
         case .scripts: L("Script Commands")
@@ -108,6 +109,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .rightTwoThirds: "rectangle.split.3x1"
         case .previousDisplay: "display.2"
         case .calculationHistory: "clock.arrow.circlepath"
+        case .converter: "arrow.left.arrow.right"
 
         case .snippets: "text.quote"
         case .scripts: "terminal"
@@ -166,6 +168,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .rightTwoThirds: ["right two thirds", "window right two thirds"]
         case .previousDisplay: ["move to previous display", "window move to previous display"]
         case .calculationHistory: ["calculator history", "calculation history", "historia obliczeń"]
+        case .converter: ["currency converter", "unit converter", "convert", "exchange rate", "konwerter walut", "konwerter jednostek"]
 
         case .snippets: ["snippets", "text", "fragmenty", "tekst"]
         case .scripts: ["scripts", "script commands", "skrypty"]

@@ -130,13 +130,30 @@ struct UnitConversionEngine {
     }
 
     private func parseQuantity(_ text: String) -> (value: Double, unit: String)? {
-        guard let match = firstMatch(of: #"^\s*([+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?)\s*(.*?)\s*$"#, in: text),
+        let amount = #"[+-]?(?:(?:[0-9]+\s+)?[0-9]+\s*/\s*[0-9]+|(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?)"#
+        guard let match = firstMatch(of: #"^\s*("# + amount + #")\s*(.*?)\s*$"#, in: text),
               let valueRange = Range(match.range(at: 1), in: text),
               let unitRange = Range(match.range(at: 2), in: text) else { return nil }
-        let literal = String(text[valueRange]).replacingOccurrences(of: ",", with: ".")
+        let literal = text[valueRange]
         let unit = String(text[unitRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !unit.isEmpty, let value = Double(literal), value.isFinite else { return nil }
+        guard !unit.isEmpty, let value = parseAmount(literal), value.isFinite else { return nil }
         return (value, unit)
+    }
+
+    private func parseAmount(_ literal: Substring) -> Double? {
+        guard let slash = literal.firstIndex(of: "/") else {
+            return Double(literal.replacingOccurrences(of: ",", with: "."))
+        }
+
+        let parts = literal[..<slash].split(whereSeparator: \.isWhitespace)
+        guard let numerator = parts.last.flatMap({ Double($0) }),
+              let denominator = Double(literal[literal.index(after: slash)...].trimmingCharacters(in: .whitespacesAndNewlines)),
+              denominator > 0, denominator.isFinite else { return nil }
+        guard parts.count == 2 else { return numerator / denominator }
+
+        guard let whole = Double(parts[0]) else { return nil }
+        let fraction = numerator / denominator
+        return literal.first == "-" ? whole - fraction : whole + fraction
     }
 
     private func unit(named rawName: String) -> UnitDefinition? {
@@ -202,6 +219,34 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "ft", dimension: length, scale: 0.3048), aliases: ["ft", "foot", "feet"])
         add(UnitDefinition(symbol: "in", dimension: length, scale: 0.0254), aliases: ["in", "inch", "inches", "inchs"])
 
+        let area = UnitDimension.area
+        add(UnitDefinition(symbol: "cm²", dimension: area, scale: 0.0001), aliases: ["cm²", "cm2", "cm^2", "square centimeter", "square centimeters", "square centimetre", "square centimetres"])
+        add(UnitDefinition(symbol: "m²", dimension: area, scale: 1), aliases: ["m²", "m2", "m^2", "sq m", "square meter", "square meters", "square metre", "square metres"])
+        add(UnitDefinition(symbol: "km²", dimension: area, scale: 1_000_000), aliases: ["km²", "km2", "km^2", "sq km", "square kilometer", "square kilometers", "square kilometre", "square kilometres"])
+        add(UnitDefinition(symbol: "ft²", dimension: area, scale: 0.09290304), aliases: ["ft²", "ft2", "ft^2", "sq ft", "sqft", "square foot", "square feet"])
+        add(UnitDefinition(symbol: "mi²", dimension: area, scale: 2_589_988.110336), aliases: ["mi²", "mi2", "mi^2", "sq mi", "square mile", "square miles"])
+        add(UnitDefinition(symbol: "ha", dimension: area, scale: 10_000), aliases: ["ha", "hectare", "hectares"])
+        add(UnitDefinition(symbol: "ac", dimension: area, scale: 4_046.8564224), aliases: ["ac", "acre", "acres"])
+
+        let volume = UnitDimension.volume
+        // A US liquid gallon is 231 cubic inches. An imperial gallon is 4.54609 liters.
+        let usGallon = 3.785411784
+        let imperialGallon = 4.54609
+        add(UnitDefinition(symbol: "mL", dimension: volume, scale: 0.001), aliases: ["ml", "milliliter", "milliliters", "millilitre", "millilitres"])
+        add(UnitDefinition(symbol: "L", dimension: volume, scale: 1), aliases: ["l", "liter", "liters", "litre", "litres"])
+        add(UnitDefinition(symbol: "m³", dimension: volume, scale: 1_000), aliases: ["m³", "m3", "m^3", "cubic meter", "cubic meters", "cubic metre", "cubic metres"])
+        add(UnitDefinition(symbol: "tsp", dimension: volume, scale: usGallon / 768), aliases: ["tsp", "teaspoon", "teaspoons", "us tsp", "us teaspoon", "us teaspoons"])
+        add(UnitDefinition(symbol: "tbsp", dimension: volume, scale: usGallon / 256), aliases: ["tbsp", "tablespoon", "tablespoons", "us tbsp", "us tablespoon", "us tablespoons"])
+        add(UnitDefinition(symbol: "US fl oz", dimension: volume, scale: usGallon / 128), aliases: ["fl oz", "floz", "fluid ounce", "fluid ounces", "us fl oz", "us fluid ounce", "us fluid ounces"])
+        add(UnitDefinition(symbol: "US cup", dimension: volume, scale: usGallon / 16), aliases: ["cup", "cups", "us cup", "us cups"])
+        add(UnitDefinition(symbol: "US pt", dimension: volume, scale: usGallon / 8), aliases: ["pt", "pint", "pints", "us pt", "us pint", "us pints"])
+        add(UnitDefinition(symbol: "US qt", dimension: volume, scale: usGallon / 4), aliases: ["qt", "quart", "quarts", "us qt", "us quart", "us quarts"])
+        add(UnitDefinition(symbol: "US gal", dimension: volume, scale: usGallon), aliases: ["gal", "gallon", "gallons", "us gal", "us gallon", "us gallons"])
+        add(UnitDefinition(symbol: "imp fl oz", dimension: volume, scale: imperialGallon / 160), aliases: ["imp fl oz", "imperial fl oz", "imperial fluid ounce", "imperial fluid ounces", "uk fl oz"])
+        add(UnitDefinition(symbol: "imp pt", dimension: volume, scale: imperialGallon / 8), aliases: ["imp pt", "imperial pt", "imperial pint", "imperial pints", "uk pt", "uk pint", "uk pints"])
+        add(UnitDefinition(symbol: "imp qt", dimension: volume, scale: imperialGallon / 4), aliases: ["imp qt", "imperial qt", "imperial quart", "imperial quarts", "uk qt", "uk quart", "uk quarts"])
+        add(UnitDefinition(symbol: "imp gal", dimension: volume, scale: imperialGallon), aliases: ["imp gal", "imperial gal", "imperial gallon", "imperial gallons", "uk gal", "uk gallon", "uk gallons"])
+
         let mass = UnitDimension.mass
         add(UnitDefinition(symbol: "g", dimension: mass, scale: 1), aliases: ["g", "gram", "grams"])
         add(UnitDefinition(symbol: "kg", dimension: mass, scale: 1_000), aliases: ["kg", "kilogram", "kilograms"])
@@ -218,6 +263,22 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "h", dimension: duration, scale: 3_600), aliases: ["h", "hr", "hrs", "hour", "hours"])
         add(UnitDefinition(symbol: "d", dimension: duration, scale: 86_400), aliases: ["d", "day", "days"])
         add(UnitDefinition(symbol: "wk", dimension: duration, scale: 604_800), aliases: ["wk", "wks", "week", "weeks"])
+
+        let speed = UnitDimension.speed
+        add(UnitDefinition(symbol: "m/s", dimension: speed, scale: 1), aliases: ["m/s", "meter per second", "meters per second", "metre per second", "metres per second"])
+        add(UnitDefinition(symbol: "km/h", dimension: speed, scale: 1_000 / 3_600), aliases: ["km/h", "kph", "kmph", "kilometer per hour", "kilometers per hour", "kilometre per hour", "kilometres per hour"])
+        add(UnitDefinition(symbol: "mph", dimension: speed, scale: 1_609.344 / 3_600), aliases: ["mph", "mi/h", "mile per hour", "miles per hour"])
+        add(UnitDefinition(symbol: "kn", dimension: speed, scale: 1_852 / 3_600), aliases: ["kn", "kt", "kts", "knot", "knots"])
+
+        let pressure = UnitDimension.pressure
+        add(UnitDefinition(symbol: "Pa", dimension: pressure, scale: 1), aliases: ["pa", "pascal", "pascals"])
+        add(UnitDefinition(symbol: "hPa", dimension: pressure, scale: 100), aliases: ["hpa", "hectopascal", "hectopascals"])
+        add(UnitDefinition(symbol: "kPa", dimension: pressure, scale: 1_000), aliases: ["kpa", "kilopascal", "kilopascals"])
+        add(UnitDefinition(symbol: "MPa", dimension: pressure, scale: 1_000_000), aliases: ["mpa", "megapascal", "megapascals"])
+        add(UnitDefinition(symbol: "mbar", dimension: pressure, scale: 100), aliases: ["mbar", "millibar", "millibars"])
+        add(UnitDefinition(symbol: "bar", dimension: pressure, scale: 100_000), aliases: ["bar", "bars"])
+        add(UnitDefinition(symbol: "atm", dimension: pressure, scale: 101_325), aliases: ["atm", "atmosphere", "atmospheres"])
+        add(UnitDefinition(symbol: "psi", dimension: pressure, scale: 0.45359237 * 9.80665 / 0.00064516), aliases: ["psi", "pound per square inch", "pounds per square inch"])
 
         let temperature = UnitDimension.temperature
         add(UnitDefinition(symbol: "°C", dimension: temperature, scale: 1, offset: 273.15), aliases: ["c", "°c", "ºc", "celsius", "centigrade", "degree c", "degrees c", "degree celsius", "degrees celsius"])
@@ -282,10 +343,14 @@ struct UnitConversionEngine {
 
 private enum UnitDimension: Equatable {
     case length
+    case area
+    case volume
     case mass
     case temperature
     case data
     case duration
+    case speed
+    case pressure
 }
 
 private struct UnitDefinition {

@@ -164,7 +164,6 @@
 "Pause for 15 minutes" = "Pause for 15 minutes";
 "Paused until" = "Paused until";
 "Pin Clipboard Item" = "Pin Clipboard Item";
-"Pin supported results with ⌘K in the launcher. Favorites appear here and can be shown when search is empty." = "Pin supported results with ⌘K in the launcher. Favorites appear here and can be shown when search is empty.";
 "Pin to Favorites" = "Pin to Favorites";
 "Pinned favorites" = "Pinned favorites";
 "Pinned items do not expire and are exempt from the count limit (up to 50 pins). Clear History includes pinned items. Attachments are limited to 5 MB per entry and 50 MB total." = "Pinned items do not expire and are exempt from the count limit (up to 50 pins). Clear History includes pinned items. Attachments are limited to 5 MB per entry and 50 MB total.";
@@ -738,3 +737,13 @@
 "New File" = "New File";
 "Open Extension Settings" = "Open Extension Settings";
 "Starter template" = "Starter template";
+
+"Open Application" = "Open Application";
+"Open Note" = "Open Note";
+"Selected" = "Selected";
+
+"Convert Currency and Units" = "Convert Currency and Units";
+"100 USD to PLN or 12 km to mi" = "100 USD to PLN or 12 km to mi";
+"Enter an amount and units. Press Return to copy the result." = "Enter an amount and units. Press Return to copy the result.";
+"Convert currencies, units, and time zones. Press Return to copy the result." = "Convert currencies, units, and time zones. Press Return to copy the result.";
+"Pin supported results with ⌘K in the launcher. Favorites appear here." = "Pin supported results with ⌘K in the launcher. Favorites appear here.";

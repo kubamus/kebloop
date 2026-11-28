@@ -55,14 +55,15 @@ final class ActionMenuController: NSObject, ObservableObject, NSWindowDelegate {
         let size = NSSize(width: 310, height: CGFloat(92 + items.count * 40))
         let menu = ActionPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         menu.isReleasedWhenClosed = false
-        menu.backgroundColor = .clear; menu.isOpaque = false; menu.hasShadow = true
+        menu.backgroundColor = .clear; menu.isOpaque = false
         menu.level = parent.level; menu.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         menu.appearance = parent.appearance; menu.delegate = self
         menu.setAccessibilityLabel(L("Result Actions"))
-        menu.contentView = NSHostingView(rootView: ActionMenuView(controller: self, resultTitle: title, opaque: opaque))
+        let content = NSHostingView(rootView: ActionMenuView(controller: self, resultTitle: title))
+        LauncherSurface(radius: 18, content: content).configure(in: menu, translucent: !opaque)
         let area = parent.screen?.visibleFrame ?? parent.frame
         let origin = NSPoint(x: min(max(parent.frame.maxX - size.width - 10, area.minX), area.maxX - size.width),
-                             y: min(max(parent.frame.maxY - size.height - 68, area.minY), area.maxY - size.height))
+                             y: min(max(parent.frame.minY + 42, area.minY), area.maxY - size.height))
         menu.setFrameOrigin(origin)
         panel = menu
         parent.addChildWindow(menu, ordered: .above)
@@ -132,8 +133,6 @@ enum LauncherKeyboard {
 private struct ActionMenuView: View {
     @ObservedObject var controller: ActionMenuController
     let resultTitle: String
-    let opaque: Bool
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var focusedAction: String?
 
@@ -180,11 +179,5 @@ private struct ActionMenuView: View {
         .onChange(of: focusedAction) { _, id in
             if let index = controller.items.firstIndex(where: { $0.id == id }) { controller.select(index) }
         }
-        .background {
-            if opaque { RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .windowBackgroundColor)) }
-            else { RoundedRectangle(cornerRadius: 14).fill(.regularMaterial) }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.17 : 0.1), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }

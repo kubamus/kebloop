@@ -1,6 +1,6 @@
 # Calculator conversions and date calculations
 
-The launcher evaluates conversions and date calculations inline. Select the result and press Return to copy it. Conversion and date results include their unit or date in the copied text.
+The launcher evaluates conversions and date calculations inline. Select the result and press Return to copy it. Conversion and date results include their unit or date in the copied text. Type a conversion directly in search or open **Convert Currency and Units** for a dedicated input.
 
 ## Unit conversions
 
@@ -11,6 +11,10 @@ Write a number, a unit, and `to`, `in`, or `as` followed by the destination unit
 5 kilograms in pounds
 32 °F to °C
 1 MB as MiB
+1/2 cup to tbsp
+60 mph to km/h
+100 psi to bar
+100 ft² to m²
 ```
 
 Unit names are case-insensitive except for data-unit symbols. You can use singular or plural names for the listed units.
@@ -21,6 +25,10 @@ Unit names are case-insensitive except for data-unit symbols. You can use singul
 | Mass | `g`, gram; `kg`, kilogram; `mg`, milligram; `µg`/`ug`/`mcg`, microgram; `lb`/`lbs`, pound; `oz`, ounce; `st`, stone |
 | Temperature | `°C`/`C`, Celsius/centigrade; `°F`/`F`, Fahrenheit; `K`, kelvin |
 | Data | Bits and bytes from base through tera: `b`/`B`, `kb`/`kB`, `Mb`/`MB`, `Gb`/`GB`, `Tb`/`TB`, plus binary `Kib`/`KiB`, `Mib`/`MiB`, `Gib`/`GiB`, and `Tib`/`TiB`. Full names such as `byte`, `megabyte`, and `mebibit` are also accepted. |
+| Volume | `mL`, `L`, `tsp`, `tbsp`, `fl oz`, `cup`, `pt`, `qt`, `gal`; unqualified cooking measures use US customary units. |
+| Speed | `m/s`, `km/h`/`kph`, `mph`, knots |
+| Pressure | `Pa`, `hPa`, `kPa`, `MPa`, `bar`, `mbar`, `atm`, `psi` |
+| Area | `m²`, `cm²`, `km²`, `ft²`, square units, hectares, acres |
 | Duration | `ms`, `s`/`sec`, `min`, `h`/`hr`, `d`, and `wk`, with singular and plural names. A day is 24 hours and a week is 7 days. |
 
 Data symbols are case-sensitive: `b` means bit and `B` means byte; `MB` is a decimal megabyte, while `MiB` is a binary mebibyte. Temperature conversions include the Fahrenheit and Celsius offsets and reject values below absolute zero. Units from different dimensions cannot be converted to each other.

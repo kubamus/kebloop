@@ -37,7 +37,9 @@ private final class SearchField: NSTextField {
 }
 
 private enum LauncherMode: String {
-    case root, clipboard, quicklinks, webSearch, snippets, calculationHistory, notes, dictionary, dictation, localAssistant, chatHistory
+    case root, clipboard, quicklinks, webSearch, snippets, calculationHistory, converter, notes, dictionary, dictation, localAssistant, chatHistory
+    var acceptsCalculations: Bool { self == .root || self == .converter }
+
     var title: String {
         switch self {
         case .chatHistory: return L("Chat History")
@@ -46,6 +48,7 @@ private enum LauncherMode: String {
         case .dictionary: return L("Dictionary")
         case .dictation: return L("Dictation")
         case .calculationHistory: return L("Calculator History")
+        case .converter: return LauncherCommand.converter.title
         case .snippets: return L("Snippets")
         case .root: return L("Results")
         case .clipboard: return L("Clipboard History")
@@ -61,6 +64,7 @@ private enum LauncherMode: String {
         case .dictionary: return L("Type a word, then press Return…")
         case .dictation: return L("Dictation · ⌘Return Start or stop")
         case .calculationHistory: return L("Search calculation history…")
+        case .converter: return L("100 USD to PLN or 12 km to mi")
         case .snippets: return L("Search snippets…")
         case .root: return L("Search apps, links, or commands…")
         case .clipboard: return L("Search clipboard history…")
@@ -84,6 +88,19 @@ private enum LauncherResult {
     case file(FileSearchResult)
     case appleShortcut(AppleShortcut)
     case webSearch(String)
+    var primaryAction: String {
+        switch self {
+        case .application: return L("Open Application")
+        case .calculation, .historicalCalculation: return L("Copy Answer")
+        case .note: return L("Open Note")
+        case .snippet: return L("Preview")
+        case .script, .appleShortcut: return L("Run")
+        case .clipboard: return L("Paste")
+        case .webSearch: return L("Search")
+        default: return L("Open")
+        }
+    }
+
     var id: String {
         switch self {
         case .application(let app): return app.id
@@ -103,6 +120,10 @@ private enum LauncherResult {
     }
 }
 
+private enum ResultMetadataPlacement {
+    case stacked, trailing, inline
+}
+
 private final class FlippedStackView: NSStackView {
     override var isFlipped: Bool { true }
 }
@@ -111,15 +132,31 @@ private final class ResultButton: NSButton {
     var invoke: (() -> Void)?
     var contextInvoke: (() -> Void)?
     override func rightMouseDown(with event: NSEvent) { contextInvoke?() }
-    var showsHint = true
-    weak var selectionHint: NSTextField?
+    private var selected = false
 
     func setSelected(_ selected: Bool) {
-        layer?.backgroundColor = selected ? NSColor.controlAccentColor.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.35 : 0.14).cgColor : NSColor.clear.cgColor
-        layer?.borderWidth = selected && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 0
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
-        selectionHint?.stringValue = selected && showsHint ? "↵" : ""
-        setAccessibilityValue(selected ? "Selected" : "")
+        self.selected = selected
+        updateSelectionAppearance()
+        setAccessibilityValue(selected ? L("Selected") : "")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateSelectionAppearance()
+    }
+
+    private func updateSelectionAppearance() {
+        guard selected else {
+            layer?.backgroundColor = nil
+            layer?.borderWidth = 0
+            return
+        }
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let ink = dark ? NSColor.white : NSColor.black
+        layer?.backgroundColor = ink.withAlphaComponent(dark ? 0.13 : 0.08).cgColor
+        layer?.borderColor = ink.withAlphaComponent(contrast ? 0.72 : 0.14).cgColor
+        layer?.borderWidth = contrast ? 2 : 1
     }
     override var acceptsFirstResponder: Bool { true }
     init() {
@@ -150,8 +187,17 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     private let appleShortcuts: AppleShortcutsService
     private let actionsMenu = ActionMenuController()
     private var actionMenuOpen: Bool { actionsMenu.isVisible }
-    private let actionButton = NSButton(title: L("Actions") + " ⌘K", target: nil, action: nil)
-    private var recentIDs = UserDefaults.standard.stringArray(forKey: "recentResults") ?? []
+    private let actionButton = NSButton()
+    private let primaryButton = NSButton()
+    private let footer = NSView()
+    private let content = NSView()
+    private lazy var surface = LauncherSurface(radius: 25, content: content)
+    private static let searchFont = NSFont.systemFont(ofSize: 19)
+    private static let headerHeight: CGFloat = 61
+    private static let categoryHeight: CGFloat = 24
+    private static let footerHeight: CGFloat = 48
+    private static let utilityBodyHeight: CGFloat = 330
+    private let recentApplications: RecentApplications
     private let launchApplication: (IndexedApplication, @escaping (Error?) -> Void) -> Void
     private var presentationRevision = 0
     private struct ExternalActionContext {
@@ -217,7 +263,8 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     private var scrollHeight: NSLayoutConstraint!
     private let backButton = NSButton()
     private let searchIcon = NSImageView()
-    private let category = NSTextField(labelWithString: "APPLICATIONS")
+    private let categoryWrapper = NSView()
+    private let category = NSTextField(labelWithString: "")
     private var results: [LauncherResult] = []
     var currentModeID: String { mode.rawValue }
     var currentDictionaryDefinition: String? { dictionaryDefinition }
@@ -232,8 +279,9 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     private var outsideMonitor: Any?
     private var message: String?
 
-    init(index: ApplicationIndex, quicklinks: QuicklinkStore, clipboard: ClipboardHistoryStore, aliases: AppAliasStore, ai: AIHandoffService, personalization: PersonalizationStore? = nil, appleShortcuts: AppleShortcutsService? = nil, snippets: SnippetStore? = nil, scripts: ScriptCommandStore? = nil, extensions: ExtensionStore? = nil, currencyRates: CurrencyRateStore? = nil, calculationHistory: CalculationHistoryStore? = nil, launchApplication: ((IndexedApplication, @escaping (Error?) -> Void) -> Void)? = nil, dictationService: OnDeviceDictationService? = nil, localAssistant: LocalAssistantService? = nil, lookupDefinition: @escaping @Sendable (String) -> String? = { DictionaryLookupService.definition(for: $0) }) {
+    init(index: ApplicationIndex, quicklinks: QuicklinkStore, clipboard: ClipboardHistoryStore, aliases: AppAliasStore, ai: AIHandoffService, personalization: PersonalizationStore? = nil, appleShortcuts: AppleShortcutsService? = nil, snippets: SnippetStore? = nil, scripts: ScriptCommandStore? = nil, extensions: ExtensionStore? = nil, currencyRates: CurrencyRateStore? = nil, calculationHistory: CalculationHistoryStore? = nil, launchApplication: ((IndexedApplication, @escaping (Error?) -> Void) -> Void)? = nil, dictationService: OnDeviceDictationService? = nil, localAssistant: LocalAssistantService? = nil, recentApplications: RecentApplications? = nil, lookupDefinition: @escaping @Sendable (String) -> String? = { DictionaryLookupService.definition(for: $0) }) {
         self.index = index
+        self.recentApplications = recentApplications ?? RecentApplications()
         self.assistantOverride = localAssistant
         self.inlineDictation = dictationService
         self.lookupDefinition = lookupDefinition
@@ -263,7 +311,6 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.delegate = self
@@ -288,7 +335,16 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         self.appleShortcuts.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
             DispatchQueue.main.async { guard let self, self.panel.isVisible else { return }; self.updateResults(preserveSelection: true) }
         }.store(in: &subscriptions)
-        NotificationCenter.default.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification).sink { [weak self] _ in self?.applyPersonalization() }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.applyPersonalization() }.store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self, self.personalization.settings.appsEnabled,
+                      let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                self.recentApplications.recordActivation(of: app)
+            }.store(in: &subscriptions)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
             NSWorkspace.shared.notificationCenter.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
                 guard let self, self.panel.isVisible else { return }; self.render()
@@ -300,7 +356,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         }.store(in: &subscriptions)
         quicklinks.$links.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in guard let self, self.panel.isVisible else { return }; self.updateResults(preserveSelection: true) }.store(in: &subscriptions)
         self.currencyRates.$snapshots.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, self.panel.isVisible, self.mode == .root else { return }
+            guard let self, self.panel.isVisible, self.mode.acceptsCalculations else { return }
             self.message = nil; self.updateResults(preserveSelection: true)
         }.store(in: &subscriptions)
         self.calculationHistory.$entries.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -396,39 +452,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     }
 
     private func buildInterface() {
-        scrollHeight?.isActive = false
-        let content = NSView()
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency, personalization.settings.transparency, #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.style = .regular
-            glass.cornerRadius = 20
-            // Clip the window backing as well as the glass effect's rounded shape.
-            glass.wantsLayer = true
-            glass.layer?.cornerRadius = glass.cornerRadius
-            glass.layer?.masksToBounds = true
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
-            glass.contentView = content
-            panel.contentView = glass
-        } else {
-            let material = NSVisualEffectView()
-            material.material = .popover
-            material.blendingMode = .behindWindow
-            material.state = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || !personalization.settings.transparency ? .inactive : .active
-            material.wantsLayer = true
-            material.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            material.wantsLayer = true
-            material.layer?.cornerRadius = 20
-            material.layer?.masksToBounds = true
-            panel.contentView = material
-            content.translatesAutoresizingMaskIntoConstraints = false
-            material.addSubview(content)
-            NSLayoutConstraint.activate([
-                content.leadingAnchor.constraint(equalTo: material.leadingAnchor),
-                content.trailingAnchor.constraint(equalTo: material.trailingAnchor),
-                content.topAnchor.constraint(equalTo: material.topAnchor),
-                content.bottomAnchor.constraint(equalTo: material.bottomAnchor)
-            ])
-        }
+        updateSurface()
 
         let container = NSStackView()
         container.orientation = .vertical
@@ -445,7 +469,8 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
 
         let header = NSView()
         let icon = searchIcon
-        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 19, weight: .medium))
         backButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Back")
         backButton.isBordered = false
         backButton.target = self
@@ -453,8 +478,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         backButton.isHidden = true
         backButton.setAccessibilityLabel(L("Back to launcher"))
         icon.contentTintColor = .secondaryLabelColor
-        input.placeholderString = mode.placeholder
-        input.font = .systemFont(ofSize: 19, weight: .regular)
+        input.font = Self.searchFont
         input.isBordered = false
         input.drawsBackground = false
         input.focusRingType = .none
@@ -463,59 +487,35 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         input.cell?.isScrollable = true
         for view in [icon, backButton, input] { view.translatesAutoresizingMaskIntoConstraints = false; header.addSubview(view) }
         NSLayoutConstraint.activate([
-            header.heightAnchor.constraint(equalToConstant: 56),
+            header.heightAnchor.constraint(equalToConstant: Self.headerHeight),
             backButton.leadingAnchor.constraint(equalTo: icon.leadingAnchor),
             backButton.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
             backButton.widthAnchor.constraint(equalToConstant: 20),
             backButton.heightAnchor.constraint(equalToConstant: 24),
-            icon.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 16),
+            icon.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 19),
             icon.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16), icon.heightAnchor.constraint(equalToConstant: 16),
-            input.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            icon.widthAnchor.constraint(equalToConstant: 21), icon.heightAnchor.constraint(equalToConstant: 21),
+            input.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
             input.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -16),
             input.centerYAnchor.constraint(equalTo: header.centerYAnchor)
         ])
         container.addArrangedSubview(header)
-        addDivider(to: container)
-        category.font = .systemFont(ofSize: 10, weight: .semibold)
-        category.textColor = .tertiaryLabelColor
-        let categoryWrapper = NSView()
+        category.font = .systemFont(ofSize: 11, weight: .semibold)
+        category.textColor = .secondaryLabelColor
+        category.lineBreakMode = .byTruncatingTail
         category.translatesAutoresizingMaskIntoConstraints = false
         categoryWrapper.addSubview(category)
-        clearHistoryButton.target = self
-        clearHistoryButton.action = #selector(confirmClearHistory)
-        clearHistoryButton.isBordered = false
-        clearHistoryButton.font = .systemFont(ofSize: 11)
-        clearHistoryButton.translatesAutoresizingMaskIntoConstraints = false
-        clearHistoryButton.setAccessibilityLabel(L("Clear clipboard history"))
-        categoryWrapper.addSubview(clearHistoryButton)
-        aiButton.target = self
-        aiButton.action = #selector(askAI)
-        aiButton.isBordered = false
-        aiButton.font = .systemFont(ofSize: 11)
-        aiButton.translatesAutoresizingMaskIntoConstraints = false
-        categoryWrapper.addSubview(aiButton)
-        actionButton.target = self; actionButton.action = #selector(showActions)
-        actionButton.isBordered = false; actionButton.font = .systemFont(ofSize: 11)
-        actionButton.translatesAutoresizingMaskIntoConstraints = false
-        categoryWrapper.addSubview(actionButton)
         NSLayoutConstraint.activate([
-            categoryWrapper.heightAnchor.constraint(equalToConstant: 22),
-            actionButton.trailingAnchor.constraint(equalTo: categoryWrapper.trailingAnchor, constant: -12),
-            actionButton.centerYAnchor.constraint(equalTo: categoryWrapper.centerYAnchor),
-            aiButton.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -12),
-            aiButton.centerYAnchor.constraint(equalTo: categoryWrapper.centerYAnchor),
-            category.trailingAnchor.constraint(lessThanOrEqualTo: aiButton.leadingAnchor, constant: -8),
-            clearHistoryButton.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -12),
-            clearHistoryButton.centerYAnchor.constraint(equalTo: categoryWrapper.centerYAnchor),
-            category.leadingAnchor.constraint(equalTo: categoryWrapper.leadingAnchor, constant: 16),
+            categoryWrapper.heightAnchor.constraint(equalToConstant: Self.categoryHeight),
+            category.leadingAnchor.constraint(equalTo: categoryWrapper.leadingAnchor, constant: 20),
+            category.trailingAnchor.constraint(lessThanOrEqualTo: categoryWrapper.trailingAnchor, constant: -20),
             category.centerYAnchor.constraint(equalTo: categoryWrapper.centerYAnchor)
         ])
         container.addArrangedSubview(categoryWrapper)
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 2
-        rows.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 8, right: 6)
+        rows.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 4, right: 8)
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.scrollerStyle = .overlay
@@ -535,21 +535,91 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.publisher(for: NSScrollView.didLiveScrollNotification, object: scrollView)
             .sink { [weak self] _ in self?.previewVisibleNote() }.store(in: &subscriptions)
-        utilityHeight?.isActive = false
-        utilityHeight = utilityHost.heightAnchor.constraint(equalToConstant: 330)
+        utilityHeight = utilityHost.heightAnchor.constraint(equalToConstant: Self.utilityBodyHeight)
         utilityHeight.isActive = true
         utilityHost.isHidden = true
         container.addArrangedSubview(utilityHost)
+        buildFooter()
+        container.addArrangedSubview(footer)
         for view in container.arrangedSubviews {
             view.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
         }
     }
 
-    private func addDivider(to stack: NSStackView) {
-        let line = NSBox()
-        line.boxType = .separator
-        line.heightAnchor.constraint(equalToConstant: 1).isActive = true
-        stack.addArrangedSubview(line)
+    private func buildFooter() {
+        clearHistoryButton.target = self
+        clearHistoryButton.action = #selector(confirmClearHistory)
+        clearHistoryButton.setAccessibilityLabel(L("Clear clipboard history"))
+        aiButton.target = self
+        aiButton.action = #selector(askAI)
+        primaryButton.target = self
+        primaryButton.action = #selector(runPrimaryAction)
+        actionButton.target = self
+        actionButton.action = #selector(showActions)
+        for button in [clearHistoryButton, aiButton, primaryButton, actionButton] {
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 11, weight: .medium)
+        }
+        let tools = NSStackView(views: [clearHistoryButton, aiButton])
+        tools.spacing = 8
+        let capsule = LauncherActionCapsule()
+        capsule.orientation = .horizontal
+        capsule.alignment = .centerY
+        capsule.spacing = 12
+        capsule.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        capsule.addArrangedSubview(primaryButton)
+        capsule.addArrangedSubview(actionButton)
+        capsule.wantsLayer = true
+        capsule.layer?.cornerRadius = 16
+        capsule.layer?.cornerCurve = .continuous
+        for view in [tools, capsule] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            footer.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            footer.heightAnchor.constraint(equalToConstant: Self.footerHeight),
+            tools.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 19),
+            tools.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            tools.trailingAnchor.constraint(lessThanOrEqualTo: capsule.leadingAnchor, constant: -10),
+            capsule.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
+            capsule.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            capsule.heightAnchor.constraint(equalToConstant: 31)
+        ])
+    }
+
+    private func updateSurface() {
+        let contentBefore = panel.contentView
+        let hadSearchFocus = input.currentEditor() != nil
+        surface.configure(in: panel, translucent: personalization.settings.transparency
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        if hadSearchFocus && panel.contentView !== contentBefore { focusInput() }
+    }
+
+    private func updateFooter() {
+        let result = results.indices.contains(selection) ? results[selection] : nil
+        let showHints = personalization.settings.showShortcutHints
+        primaryButton.isHidden = result == nil
+        if let result { setFooterTitle(result.primaryAction, hint: showHints ? "↵" : nil, on: primaryButton) }
+        setFooterTitle(L("Actions"), hint: showHints ? "⌘K" : nil, on: actionButton)
+        actionButton.isEnabled = result != nil
+    }
+
+    private func setFooterTitle(_ title: String, hint: String?, on button: NSButton) {
+        let label = NSMutableAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .medium)
+        ])
+        if let hint {
+            label.append(NSAttributedString(string: "  " + hint, attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]))
+        }
+        button.attributedTitle = label
+        button.setAccessibilityLabel(title)
+    }
+
+    @objc private func runPrimaryAction() {
+        performSelected()
     }
 
     func toggle() {
@@ -567,6 +637,9 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         if let frontmost = NSWorkspace.shared.frontmostApplication,
            frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = frontmost
+            if personalization.settings.appsEnabled {
+                recentApplications.recordActivation(of: frontmost)
+            }
             if let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
                let info = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == frontmost.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }),
                let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
@@ -637,7 +710,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             dictionaryDefinition = nil
             dictionaryLookedUp = false
         }
-        if mode == .root, CalculatorEngine.currencyPair(in: query) != nil {
+        if mode.acceptsCalculations, CalculatorEngine.currencyPair(in: query) != nil {
             Task { @MainActor [weak self] in
                 await self?.currencyRates.refreshIfNeeded(for: query)
             }
@@ -874,12 +947,10 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     private func renderUtility() {
         for row in rows.arrangedSubviews { rows.removeArrangedSubview(row); row.removeFromSuperview() }
         category.stringValue = mode.title
-        input.placeholderString = mode.placeholder
         searchIcon.isHidden = true
         backButton.isHidden = false
         clearHistoryButton.isHidden = true
         aiButton.isHidden = true
-        actionButton.isHidden = true
         let view: AnyView
         if let session = noteEditorSession, let store = loadedNotes {
             if utilityHostingView != nil { resizeUtility(); return }
@@ -931,7 +1002,8 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
 
     private func resizeUtility() {
         let old = panel.frame
-        panel.setFrame(NSRect(x: old.minX, y: old.maxY - 409, width: mode == .notes ? max(760, personalization.settings.panelWidth) : personalization.settings.panelWidth, height: 409), display: true)
+        let height = Self.headerHeight + Self.categoryHeight + Self.utilityBodyHeight
+        panel.setFrame(NSRect(x: old.minX, y: old.maxY - height, width: mode == .notes ? max(760, personalization.settings.panelWidth) : personalization.settings.panelWidth, height: height), display: true)
     }
 
     private func updateResults(preserveSelection: Bool = false) {
@@ -943,22 +1015,18 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         switch mode {
         case .root:
             let config = personalization.settings
-            let appResults = config.appsEnabled ? index.applications.filter { !config.hiddenApps.contains($0.path) }.map(LauncherResult.application) : []
-            let linkResults = config.linksEnabled ? quicklinks.links.map(LauncherResult.quicklink) : []
-            let commands = config.commandsEnabled ? LauncherCommand.allCases.map(LauncherResult.command) : []
-            let snippetResults = config.commandsEnabled ? snippets.snippets.map(LauncherResult.snippet) + scripts.commands.filter(\.enabled).map(LauncherResult.script) + extensions.manifests.filter(\.enabled).map(LauncherResult.userExtension) : []
-            let shortcutResults = config.commandsEnabled ? appleShortcuts.selected.map(LauncherResult.appleShortcut) : []
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let rankedApps = rank(appResults, query: "")
-                // Keep the empty panel bounded as the registry grows; search and Browse Commands expose everything.
-                let suggestions: [LauncherResult] = config.commandsEnabled
-                    ? [LauncherCommand.clipboard, .quicklinks, .snippets, .emoji, .notes, .calendar, .dictionary, .dictation, .chatHistory, .browse, .settings].map(LauncherResult.command)
-                    : []
-                let favorites = pinnedResults(from: appResults + linkResults + commands + shortcutResults + snippetResults)
-                if config.emptyMode == "favorites" { results = favorites + suggestions.filter { !favorites.map(\.id).contains($0.id) } }
-                else if config.emptyMode == "recent" { results = recentIDs.compactMap { id in (appResults + linkResults + shortcutResults).first { $0.id == id } } + suggestions }
-                else { results = favorites + Array(rankedApps.filter { !favorites.map(\.id).contains($0.id) }.prefix(3)) + suggestions.filter { !favorites.map(\.id).contains($0.id) } }
+            let apps = config.appsEnabled ? index.applications.filter { !config.hiddenApps.contains($0.path) } : []
+            if isShowingRecentApps {
+                results = recentApplications.latest(in: apps, running: NSWorkspace.shared.runningApplications)
+                    .map(LauncherResult.application)
             } else {
+                let appResults = apps.map(LauncherResult.application)
+                let linkResults = config.linksEnabled ? quicklinks.links.map(LauncherResult.quicklink) : []
+                let commands = config.commandsEnabled ? LauncherCommand.allCases.map(LauncherResult.command) : []
+                let snippetResults = config.commandsEnabled ? snippets.snippets.map(LauncherResult.snippet)
+                    + scripts.commands.filter(\.enabled).map(LauncherResult.script)
+                    + extensions.manifests.filter(\.enabled).map(LauncherResult.userExtension) : []
+                let shortcutResults = config.commandsEnabled ? appleShortcuts.selected.map(LauncherResult.appleShortcut) : []
                 results = Array(rank(appResults + linkResults + commands + shortcutResults + snippetResults, query: query).prefix(12))
                 if LauncherUtilityQuery.dictionaryWord(in: query) != nil { results.insert(.command(.dictionary), at: 0); results = uniqueResults(results) }
                 if LauncherUtilityQuery.noteSearch(in: query) != nil { results.insert(.command(.notes), at: 0); results = uniqueResults(results) }
@@ -966,12 +1034,11 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
                 results += files.results.filter { personalization.allowsFile(path: $0.path) }.prefix(12).map(LauncherResult.file)
                 if config.linksEnabled, let resolved = quicklinks.resolve(query: query) { results.insert(.quicklink(resolved.link), at: 0); results = uniqueResults(results) }
                 if config.linksEnabled, results.isEmpty, quicklinks.fallbackURL(query: query) != nil { results.append(.webSearch(query)) }
-                switch calculator.evaluate(query, currencyRates: currencyRates.snapshots) {
-                case .result(let result): results.insert(.calculation(result), at: 0)
-                case .failure(let error): message = error
-                case .none, .incomplete: break
-                }
+                addCalculation(for: query)
             }
+        case .converter:
+            results = []
+            addCalculation(for: query)
         case .dictionary, .dictation, .localAssistant, .chatHistory: results = []
         case .notes:
             let matches = loadedNotes?.notes.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.contents.localizedCaseInsensitiveContains(query) } ?? []
@@ -994,6 +1061,18 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             announceSelection()
             scrollView.contentView.scroll(to: .zero)
             scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+    }
+
+    private var isShowingRecentApps: Bool {
+        mode == .root && input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func addCalculation(for query: String) {
+        switch calculator.evaluate(query, currencyRates: currencyRates.snapshots) {
+        case .result(let result): results.insert(.calculation(result), at: 0)
+        case .failure(let error): message = error
+        case .none, .incomplete: break
         }
     }
 
@@ -1037,6 +1116,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         (rows.arrangedSubviews[previous] as? ResultButton)?.setSelected(false)
         (rows.arrangedSubviews[selection] as? ResultButton)?.setSelected(true)
         if mode == .notes { renderNotePreview() }
+        updateFooter()
         rows.layoutSubtreeIfNeeded()
         if rows.arrangedSubviews.indices.contains(selection) {
             rows.scrollToVisible(rows.arrangedSubviews[selection].frame)
@@ -1050,9 +1130,16 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         defer { os_signpost(.end, log: Self.performanceLog, name: "Render rows", signpostID: interval) }
         let isUtility = mode == .dictionary || mode == .dictation || mode == .localAssistant || mode == .chatHistory || noteEditorSession != nil
         utilityHost.isHidden = !isUtility
+        let recentAppsOnly = isShowingRecentApps
+        footer.isHidden = isUtility || recentAppsOnly
+        categoryWrapper.isHidden = recentAppsOnly
         resultsBody.isHidden = isUtility
         notePreviewHost.isHidden = mode != .notes
         scrollView.isHidden = isUtility
+        input.placeholderAttributedString = NSAttributedString(string: mode.placeholder, attributes: [
+            .font: Self.searchFont,
+            .foregroundColor: NSColor.secondaryLabelColor
+        ])
         input.isEditable = mode != .dictation && noteEditorSession == nil
         input.isSelectable = mode != .dictation && noteEditorSession == nil
         if isUtility { renderUtility(); return }
@@ -1060,10 +1147,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         utilityHostingView = nil
         for view in rows.arrangedSubviews { rows.removeArrangedSubview(view); view.removeFromSuperview() }
         category.stringValue = mode.title + (profileName.map { " · " + $0() } ?? "")
-        actionButton.isHidden = false
-        actionButton.isEnabled = !results.isEmpty
-        actionButton.title = personalization.settings.showShortcutHints ? "Actions ⌘K" : "Actions"
-        input.placeholderString = mode.placeholder
+        updateFooter()
         searchIcon.isHidden = mode != .root
         backButton.isHidden = mode == .root
         clearHistoryButton.isHidden = mode != .clipboard
@@ -1072,87 +1156,89 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         aiButton.title = "Ask \(ai.provider.title)" + (personalization.settings.showShortcutHints ? " ⇥" : "")
         aiButton.setAccessibilityLabel(ai.provider == .local ? "Chat with Local Assistant" : "Open \(ai.provider.title) with your query")
         aiButton.toolTip = "Send query to \(ai.provider.title) (Tab)"
-        if results.isEmpty {
+        var resultHeight: CGFloat = 0
+        if results.isEmpty && !recentAppsOnly {
             let label = NSTextField(labelWithString: message ?? emptyMessage)
             label.font = .systemFont(ofSize: 14)
             label.textColor = .secondaryLabelColor
             label.alignment = .center
             rows.addArrangedSubview(label)
-            label.heightAnchor.constraint(equalToConstant: 48).isActive = true
-            label.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -12).isActive = true
+            resultHeight = 48
+            label.heightAnchor.constraint(equalToConstant: resultHeight).isActive = true
+            label.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -16).isActive = true
         }
         for (position, result) in results.enumerated() {
             let button = ResultButton()
             button.wantsLayer = true
-            button.layer?.cornerRadius = 10
-            button.layer?.backgroundColor = position == selection ? NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor : NSColor.clear.cgColor
+            button.layer?.cornerRadius = 8
+            button.layer?.cornerCurve = .continuous
             let icon: NSImage?
             let title: String
             let subtitle: String
-            let action: String
+            var metadataPlacement: ResultMetadataPlacement = .stacked
+            var titleSize = personalization.settings.textSize
             switch result {
             case .application(let app):
+                titleSize += 1
                 icon = index.icon(for: app) ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil)
                 title = app.name
                 let hasDuplicateName = index.applications.contains { $0.id != app.id && $0.name == app.name }
                 subtitle = (hasDuplicateName ? NSString(string: app.path).abbreviatingWithTildeInPath : L("Application")) + (ApplicationControlService.isRunning(app) ? " · " + L("Running") : "")
-                action = L("Open")
+                metadataPlacement = .trailing
             case .command(let command):
                 icon = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
                 title = command.title
+                metadataPlacement = .inline
                 switch command {
                 case .dictionary: subtitle = LauncherUtilityQuery.dictionaryWord(in: input.stringValue) ?? L("Type a word, then press Return…")
                 case .notes: subtitle = LauncherUtilityQuery.noteSearch(in: input.stringValue) ?? L("Browse notes · ⌘N New Note")
                 case .dictation: subtitle = L("On-device dictation · ⌘Return Start or stop")
                 case .settings: subtitle = L("Preferences and shortcuts")
                 case .shutdown: subtitle = L("Shows macOS shutdown confirmation")
-                default: subtitle = L("Command")
+                default:
+                    subtitle = L("Command")
+                    metadataPlacement = .trailing
                 }
-                action = L("Open")
             case .appleShortcut(let shortcut):
                 icon = NSImage(systemSymbolName: "square.stack.3d.up", accessibilityDescription: nil)
-                title = shortcut.name; subtitle = L("Apple Shortcut"); action = L("Run")
+                title = shortcut.name; subtitle = L("Apple Shortcut")
+                metadataPlacement = .trailing
             case .webSearch(let query):
                 icon = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-                title = "Search the web for \(query)"; subtitle = L("Opens your configured search website"); action = L("Search")
+                title = "Search the web for \(query)"; subtitle = L("Opens your configured search website")
             case .quicklink(let link):
                 icon = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
                 title = link.name
                 let argument = quicklinks.resolve(query: input.stringValue).flatMap { $0.link.id == link.id ? $0.argument : nil } ?? ""
                 subtitle = link.keyword.isEmpty ? link.target : "\(link.keyword) · \(link.resolvedURL(argument: argument)?.absoluteString ?? link.target)"
-                action = L("Open")
             case .note(let note):
                 icon = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)
                 title = note.title
                 subtitle = note.modifiedAt.formatted(date: .abbreviated, time: .shortened)
-                action = L("Edit")
             case .script(let script):
                 icon = NSImage(systemSymbolName: "terminal", accessibilityDescription: nil)
-                title = script.title; subtitle = script.description; action = L("Run")
+                title = script.title; subtitle = script.description
             case .userExtension(let manifest):
                 icon = NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil)
-                title = manifest.name; subtitle = manifest.description; action = L("Open")
+                title = manifest.name; subtitle = manifest.description
             case .snippet(let snippet):
                 icon = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
-                title = snippet.name; subtitle = String(snippet.template.prefix(120)); action = L("Preview")
+                title = snippet.name; subtitle = String(snippet.template.prefix(120))
             case .clipboard(let entry):
                 icon = NSImage(systemSymbolName: "clipboard", accessibilityDescription: nil)
                 title = (entry.isPinned ? "📌 " : "") + entry.preview
                 subtitle = entry.date.formatted(date: .abbreviated, time: .shortened)
-                action = L("Paste")
             case .file(let file):
                 icon = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
                 title = file.name
                 subtitle = NSString(string: file.path).abbreviatingWithTildeInPath
-                action = L("Open")
             case .historicalCalculation(let entry):
                 icon = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-                title = entry.display; subtitle = entry.expression + " · " + entry.acceptedAt.formatted(date: .abbreviated, time: .shortened); action = L("Copy Answer")
+                title = entry.display; subtitle = entry.expression + " · " + entry.acceptedAt.formatted(date: .abbreviated, time: .shortened)
             case .calculation(let result):
                 icon = NSImage(systemSymbolName: "equal.square", accessibilityDescription: nil)
                 title = result.display
                 subtitle = result.expression
-                action = L("Copy answer")
             }
             let image = NSImageView()
             image.image = icon
@@ -1163,19 +1249,20 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             }
             image.imageScaling = .scaleProportionallyUpOrDown
             let titleLabel = NSTextField(labelWithString: title)
-            titleLabel.font = .systemFont(ofSize: personalization.settings.textSize, weight: .medium)
+            titleLabel.font = .systemFont(ofSize: titleSize, weight: .medium)
             titleLabel.lineBreakMode = .byTruncatingTail
             let subtitleLabel = NSTextField(labelWithString: subtitle)
             subtitleLabel.font = .systemFont(ofSize: max(10, personalization.settings.textSize - 4))
             subtitleLabel.textColor = .secondaryLabelColor
             subtitleLabel.lineBreakMode = .byTruncatingMiddle
-            let hint = NSTextField(labelWithString: position == selection && personalization.settings.showShortcutHints ? "↵" : "")
-            hint.textColor = .secondaryLabelColor
-            button.selectionHint = hint
-            button.showsHint = personalization.settings.showShortcutHints
-            for view in [image, titleLabel, subtitleLabel, hint] { view.translatesAutoresizingMaskIntoConstraints = false; button.addSubview(view) }
+            for view in [image, titleLabel, subtitleLabel] {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                button.addSubview(view)
+            }
             let isFavorite = personalization.isPinned(id: result.id)
-            var titleTrailingAnchor = hint.leadingAnchor
+            let trailingInset: CGFloat = isClipboardResult(result) ? 40 : 12
+            var textEnd = button.trailingAnchor
+            var textInset = trailingInset
             if isFavorite {
                 let pinImage = NSImageView()
                 pinImage.identifier = NSUserInterfaceItemIdentifier("favorite-pin")
@@ -1188,24 +1275,61 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
                 NSLayoutConstraint.activate([
                     pinImage.widthAnchor.constraint(equalToConstant: 12),
                     pinImage.heightAnchor.constraint(equalToConstant: 12),
-                    pinImage.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-                    pinImage.trailingAnchor.constraint(equalTo: hint.leadingAnchor, constant: -12)
+                    pinImage.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                    pinImage.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -trailingInset)
                 ])
-                titleTrailingAnchor = pinImage.leadingAnchor
+                textEnd = pinImage.leadingAnchor
+                textInset = 8
             }
+            let compact = personalization.settings.compact
+            let iconSize: CGFloat = metadataPlacement == .stacked ? 24 : 20
+            let minimumHeight: CGFloat
+            let textHeight: CGFloat
+            if metadataPlacement != .stacked {
+                subtitleLabel.font = .systemFont(ofSize: max(11, personalization.settings.textSize - 2))
+                minimumHeight = compact ? 28 : 32
+                textHeight = max(titleLabel.intrinsicContentSize.height, subtitleLabel.intrinsicContentSize.height) + 6
+                NSLayoutConstraint.activate([
+                    titleLabel.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                    subtitleLabel.widthAnchor.constraint(lessThanOrEqualTo: button.widthAnchor, multiplier: 0.48)
+                ])
+                if metadataPlacement == .inline {
+                    titleLabel.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
+                    subtitleLabel.lineBreakMode = .byTruncatingTail
+                    subtitleLabel.toolTip = subtitle
+                    NSLayoutConstraint.activate([
+                        subtitleLabel.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
+                        subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 10),
+                        subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: textEnd, constant: -textInset)
+                    ])
+                } else {
+                    subtitleLabel.setContentCompressionResistancePriority(.defaultHigh + 1, for: .horizontal)
+                    NSLayoutConstraint.activate([
+                        subtitleLabel.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                        subtitleLabel.trailingAnchor.constraint(equalTo: textEnd, constant: -textInset),
+                        titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: subtitleLabel.leadingAnchor, constant: -12)
+                    ])
+                }
+            } else {
+                minimumHeight = compact ? 37 : 42
+                textHeight = titleLabel.intrinsicContentSize.height + subtitleLabel.intrinsicContentSize.height + 10
+                NSLayoutConstraint.activate([
+                    titleLabel.topAnchor.constraint(equalTo: button.topAnchor, constant: 5),
+                    titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: textEnd, constant: -textInset),
+                    subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+                    subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
+                    subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: textEnd, constant: -textInset)
+                ])
+            }
+            let height = max(minimumHeight, ceil(textHeight))
+            resultHeight += height
             NSLayoutConstraint.activate([
-                button.heightAnchor.constraint(equalToConstant: rowHeight),
+                button.heightAnchor.constraint(equalToConstant: height),
                 image.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 10),
                 image.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                image.widthAnchor.constraint(equalToConstant: 28), image.heightAnchor.constraint(equalToConstant: 28),
-                titleLabel.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 10),
-                titleLabel.topAnchor.constraint(equalTo: button.topAnchor, constant: 6),
-                titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: titleTrailingAnchor, constant: -12),
-                subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-                subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
-                subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: titleTrailingAnchor, constant: -12),
-                hint.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: isClipboardResult(result) ? -40 : -10),
-                hint.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+                image.widthAnchor.constraint(equalToConstant: iconSize),
+                image.heightAnchor.constraint(equalToConstant: iconSize),
+                titleLabel.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 10)
             ])
             if case .clipboard(let entry) = result {
                 let remove = ResultButton()
@@ -1224,11 +1348,12 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
                     remove.heightAnchor.constraint(equalToConstant: 28)
                 ])
             }
-            button.setAccessibilityLabel("\(title), \(subtitle), \(action)" + (isFavorite ? ", " + L("Pinned to Favorites") : ""))
+            button.setAccessibilityLabel("\(title), \(subtitle), \(result.primaryAction)" + (isFavorite ? ", " + L("Pinned to Favorites") : ""))
             button.setSelected(position == selection)
             button.contextInvoke = { [weak self] in
                 guard let self, let position = self.results.firstIndex(where: { $0.id == result.id }) else { return }
-                self.selection = position; if self.mode == .notes { self.renderNotePreview() }; self.showActions()
+                self.moveSelection(position - self.selection)
+                self.showActions()
             }
             button.invoke = { [weak self] in
                 guard let self, let current = self.results.firstIndex(where: { $0.id == result.id }) else { return }
@@ -1237,51 +1362,35 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
                 else { self.performSelected() }
             }
             rows.addArrangedSubview(button)
-            button.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -12).isActive = true
+            button.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -16).isActive = true
         }
         if let message, !results.isEmpty {
             let errorLabel = NSTextField(wrappingLabelWithString: message)
             errorLabel.font = .systemFont(ofSize: 12)
             errorLabel.textColor = .secondaryLabelColor
             rows.addArrangedSubview(errorLabel)
-            errorLabel.heightAnchor.constraint(equalToConstant: 40).isActive = true
-            errorLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -12).isActive = true
+            let errorHeight: CGFloat = 40
+            resultHeight += errorHeight
+            errorLabel.heightAnchor.constraint(equalToConstant: errorHeight).isActive = true
+            errorLabel.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -16).isActive = true
         }
         // Keep the top edge fixed while the result area expands or contracts.
-        let resultHeight: Int = results.isEmpty ? 48 : Int(Double(results.count) * (rowHeight + 2)) - 2
-        let errorHeight = message != nil && !results.isEmpty ? 42 : 0
-        let documentHeight = CGFloat(resultHeight + errorHeight + 8)
+        let spacing = CGFloat(max(0, rows.arrangedSubviews.count - 1)) * rows.spacing
+        let documentHeight = resultHeight + spacing + rows.edgeInsets.top + rows.edgeInsets.bottom
         let visibleHeight = mode == .notes ? 330 : min(documentHeight, 330)
         let panelWidth = mode == .notes ? max(760, personalization.settings.panelWidth) : personalization.settings.panelWidth
         rows.setFrameSize(NSSize(width: mode == .notes ? panelWidth * 0.45 : panelWidth, height: documentHeight))
         scrollHeight.constant = visibleHeight
-        let height = CGFloat(79) + visibleHeight
+        let chromeHeight = recentAppsOnly ? Self.headerHeight : Self.headerHeight + Self.categoryHeight + Self.footerHeight
+        let height = chromeHeight + visibleHeight
         let old = panel.frame
         panel.setFrame(NSRect(x: old.minX, y: old.maxY - height, width: panelWidth, height: height), display: true)
         if mode == .notes { renderNotePreview() }
     }
 
-    private var rowHeight: Double { max(personalization.settings.compact ? 40 : 48, personalization.settings.textSize * 2 + 16) }
-
     private func uniqueResults(_ candidates: [LauncherResult]) -> [LauncherResult] {
         var seen = Set<String>()
         return candidates.filter { seen.insert($0.id).inserted }
-    }
-
-    private func pinnedResults(from candidates: [LauncherResult]) -> [LauncherResult] {
-        personalization.pins.compactMap { pin in
-            if let result = candidates.first(where: { $0.id == pin.id }) { return result }
-            if pin.kind == "file", personalization.settings.filesEnabled, personalization.allowsFile(path: pin.path), FileManager.default.fileExists(atPath: pin.path) {
-                return .file(FileSearchResult(name: pin.name, path: pin.path))
-            }
-            return nil
-        }
-    }
-
-    private func recordRecent(_ id: String) {
-        recentIDs.removeAll { $0 == id }; recentIDs.insert(id, at: 0)
-        recentIDs = Array(recentIDs.prefix(20))
-        UserDefaults.standard.set(recentIDs, forKey: "recentResults")
     }
 
     private func announceSelection() {
@@ -1472,7 +1581,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
                 return "Opened the macOS shutdown confirmation. The user must confirm."
             }
             executeCommand(id: id)
-            if !text.isEmpty, [.dictionary, .notes, .webSearch, .clipboard, .snippets, .quicklinks].contains(command) { setQuery(text) }
+            if !text.isEmpty, [.dictionary, .notes, .webSearch, .clipboard, .snippets, .quicklinks, .converter].contains(command) { setQuery(text) }
             return "Opened \(command.title) workflow; the user can continue there."
         }
         if let manifest = extensions.manifests.first(where: { $0.commandID == id && $0.enabled }) {
@@ -1523,11 +1632,11 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
     private func applyPersonalization() {
         let config = personalization.settings
         panel.appearance = config.appearance == "light" ? NSAppearance(named: .aqua) : (config.appearance == "dark" ? NSAppearance(named: .darkAqua) : nil)
-        buildInterface()
+        updateSurface()
         index.searchEnabled = config.appsEnabled
         files.configure(config)
         if !config.filesEnabled { files.stop() }
-        else if panel.isVisible { files.search(input.stringValue) }
+        else if panel.isVisible, mode == .root, !isShowingRecentApps { files.search(input.stringValue) }
         if panel.isVisible { updateResults(preserveSelection: true); positionPanel() }
     }
 
@@ -1871,6 +1980,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         case .notes: return L("No notes yet. Press ⌘N to create one.")
         case .dictionary, .dictation, .localAssistant, .chatHistory: return ""
         case .calculationHistory: return L("Copy a calculation to start your history")
+        case .converter: return L("Enter an amount and units. Press Return to copy the result.")
         case .snippets: return L("Add snippets in Settings")
         case .root: return files.isSearching ? "Searching files…" : (index.isRefreshing ? "Finding your apps…" : "No results")
         case .clipboard:
@@ -1913,7 +2023,6 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
         if mode == .dictionary { lookupDictionary(); return }
         if mode == .dictation { toggleDictation(); return }
         guard panel.isVisible, results.indices.contains(selection) else { return }
-        recordRecent(results[selection].id)
         switch results[selection] {
         case .appleShortcut(let shortcut):
             let context = beginExternalAction()
@@ -1942,6 +2051,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             }
             switch command {
             case .calculationHistory: enter(.calculationHistory)
+            case .converter: enter(.converter)
             case .snippets: enter(.snippets)
             case .notes:
                 let search = LauncherUtilityQuery.noteSearch(in: input.stringValue)

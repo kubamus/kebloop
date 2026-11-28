@@ -32,7 +32,9 @@ final class InlineWorkflowTests: XCTestCase {
     func testDictionaryUsesLauncherAndIgnoresResultsForAnEditedQuery() async throws {
         try await withLauncher { launcher, _ in
             launcher.show()
+            launcher.setQuery("dictionary")
             XCTAssertTrue(launcher.resultIdentifiers.contains("command:dictionary"))
+            launcher.setQuery("dictation")
             XCTAssertTrue(launcher.resultIdentifiers.contains("command:dictation"))
             launcher.setQuery("define first")
             launcher.performSelected()

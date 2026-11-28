@@ -186,6 +186,7 @@ struct HelpView: View {
         case .lock, .sleep, .restart, .logOut, .toggleMute, .toggleAppearance: L("Control your Mac. Restart and log out show macOS confirmation.")
         case .leftHalf, .rightHalf, .maximizeWindow, .centerWindow, .restoreWindow, .nextDisplay, .topHalf, .bottomHalf, .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter, .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds, .previousDisplay: L("Arrange the previous application's window. Requires Accessibility permission.")
         case .calculationHistory: L("Browse, copy, and clear calculations you accepted.")
+        case .converter: L("Convert currencies, units, and time zones. Press Return to copy the result.")
         case .browse: L("Search the available built-in commands, quicklinks, and selected Apple Shortcuts.")
         case .help: L("Read command examples and see which features and shortcuts are currently available.")
         case .onboarding: L("Review login startup and clipboard history choices, and learn how to use Local Assistant.")
@@ -209,6 +210,7 @@ struct HelpView: View {
         case .settings: "kebloop settings"
         case .shutdown: "shutdown"
         case .lock, .sleep, .restart, .logOut, .toggleMute, .toggleAppearance, .leftHalf, .rightHalf, .maximizeWindow, .centerWindow, .restoreWindow, .nextDisplay, .topHalf, .bottomHalf, .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter, .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds, .previousDisplay, .calculationHistory: command.aliases.first ?? command.rawValue
+        case .converter: "100 USD to PLN"
         case .browse: "commands"
         case .help: "help"
         case .onboarding: "welcome"

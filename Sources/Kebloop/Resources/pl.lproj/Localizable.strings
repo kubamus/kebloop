@@ -157,7 +157,6 @@
 "Optional text input is passed to the selected shortcut when you run it here." = "Opcjonalny tekst wejściowy zostanie przekazany wybranemu skrótowi podczas uruchamiania go tutaj.";
 "Panel placement" = "Położenie panelu";
 "Panel width" = "Szerokość panelu";
-"Pin supported results with ⌘K in the launcher. Favorites appear here and can be shown when search is empty." = "Przypinaj obsługiwane wyniki za pomocą ⌘K w launcherze. Ulubione pojawią się tutaj i mogą być wyświetlane, gdy pole wyszukiwania jest puste.";
 "Pin to Favorites" = "Przypnij do ulubionych";
 "Pinned favorites" = "Przypięte ulubione";
 "Place launcher on" = "Umieść launcher na";
@@ -739,3 +738,13 @@
 "New File" = "Nowy plik";
 "Open Extension Settings" = "Otwórz ustawienia rozszerzeń";
 "Starter template" = "Szablon początkowy";
+
+"Open Application" = "Otwórz aplikację";
+"Open Note" = "Otwórz notatkę";
+"Selected" = "Zaznaczone";
+
+"Convert Currency and Units" = "Przelicz waluty i jednostki";
+"100 USD to PLN or 12 km to mi" = "100 USD to PLN lub 12 km to mi";
+"Enter an amount and units. Press Return to copy the result." = "Wpisz kwotę lub wartość wraz z jednostkami. Naciśnij Return, aby skopiować wynik.";
+"Convert currencies, units, and time zones. Press Return to copy the result." = "Przeliczaj waluty, jednostki i strefy czasowe. Naciśnij Return, aby skopiować wynik.";
+"Pin supported results with ⌘K in the launcher. Favorites appear here." = "Przypnij obsługiwane wyniki za pomocą ⌘K w launcherze. Ulubione pojawią się tutaj.";

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KebloopCore
 import XCTest
@@ -98,6 +99,47 @@ final class CalculationStoreTests: XCTestCase {
         XCTAssertEqual(acceptHeaders, ["application/json"])
         XCTAssertEqual(store.snapshot(for: CurrencyPair(base: "USD", quote: "PLN")!)?.rate, 3.75)
         XCTAssertNil(CalculatorEngine.currencyPair(in: String(repeating: "x", count: 513)))
+    }
+
+    func testSearchableConverterShowsUnitAndFetchedCurrencyResults() async throws {
+        _ = NSApplication.shared
+        let defaults = isolatedDefaults()
+        let now = Date()
+        let date = ISO8601DateFormatter.string(from: now, timeZone: .gmt, formatOptions: [.withFullDate])
+        let data = Data("""
+            {"date":"\(date)","base":"USD","quote":"PLN","rate":3.75}
+            """.utf8)
+        let response = CurrencyRateHTTPResponse(data: data, statusCode: 200, expectedContentLength: Int64(data.count))
+        let loader = MockCurrencyRateLoader(response: response)
+        let rates = CurrencyRateStore(defaults: defaults, loader: loader, now: { now })
+        let preferences = PersonalizationStore(defaults: defaults)
+        preferences.settings.filesEnabled = false
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let launcher = LauncherPanelController(
+            index: ApplicationIndex(), quicklinks: QuicklinkStore(defaults: defaults),
+            clipboard: ClipboardHistoryStore(defaults: defaults, pasteboard: board, storageURL: nil),
+            aliases: AppAliasStore(defaults: defaults), ai: AIHandoffService(defaults: defaults, pasteboard: board),
+            personalization: preferences, currencyRates: rates
+        )
+        defer { launcher.dismiss(restoreFocus: false) }
+
+        launcher.show()
+        launcher.setQuery("currency converter")
+        XCTAssertEqual(launcher.resultIdentifiers.first, "command:converter")
+        launcher.performSelected()
+        XCTAssertEqual(launcher.currentModeID, "converter")
+        launcher.setQuery("60 mph to km/h")
+        XCTAssertEqual(launcher.resultIdentifiers, ["calculator"])
+
+        launcher.setQuery("100 USD to PLN")
+        for _ in 0..<100 {
+            if launcher.resultIdentifiers == ["calculator"] { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(launcher.resultIdentifiers, ["calculator"])
+        let requests = await loader.requestPaths()
+        XCTAssertEqual(requests, ["/v2/rate/usd/pln"])
     }
 
     func testInvalidRateResponseKeepsStaleCacheAvailableOffline() async throws {
