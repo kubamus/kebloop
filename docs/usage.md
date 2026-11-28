@@ -1,6 +1,6 @@
 # Kebloop usage guide
 
-For build and installation instructions, see the [macOS guide](build-macos.md) or [Linux guide](build-linux.md).
+For build and installation instructions, see the [macOS guide](build-macos.md).
 
 ## Using Kebloop
 

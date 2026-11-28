@@ -51,11 +51,3 @@ See [the supported subset and explicit exclusions](raycast.md).
 
 - Complete Polish translations of new workflow screens and dynamic diagnostics; audit long translated strings and accessibility labels.
 - Verify right-to-left layout before adding a right-to-left language.
-
-## Platform follow-up
-
-- Add Linux calendar account synchronization and recurrence rules/exceptions beyond the local daily/weekly `.ics` subset.
-- Add dictation providers beyond local whisper.cpp/ALSA, and verify real microphone devices and permissions across desktops.
-- Verify the new GTK workflow windows with screen readers, physical keyboards/input methods, multiple monitors, and supported GNOME/KDE/wlroots versions.
-- Extend menu/selected-text support for apps that do not expose AT-SPI actions or editable text.
-- Restore Linux workspace/tiling topology and arbitrary window geometry on compositors that currently do not expose those operations.
