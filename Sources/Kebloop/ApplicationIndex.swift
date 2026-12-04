@@ -38,7 +38,17 @@ final class ApplicationIndex: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var iconRevision = 0
 
-    var searchEnabled = true { didSet { if !searchEnabled { iconWarmupTask?.cancel() } } }
+    var searchEnabled = true {
+        didSet {
+            if !searchEnabled { iconWarmupTask?.cancel() }
+            else if !oldValue, refreshPending { refresh() }
+        }
+    }
+    private let roots: [URL]
+    private let additionalApplications: [URL]
+    private let cacheURL: URL?
+    private var directoryMonitor: ApplicationDirectoryMonitor?
+    private var refreshPending = false
     private let iconCache = NSCache<NSString, NSImage>()
     private var pendingIconPaths = Set<String>()
     private var iconWarmupTask: Task<Void, Never>?
@@ -46,13 +56,25 @@ final class ApplicationIndex: ObservableObject {
     private var lastRefreshCompletedAt: Date?
     private let refreshInterval: TimeInterval = 5 * 60
 
-    init() {
+    init(
+        roots: [URL] = ApplicationIndex.applicationRoots,
+        additionalApplications: [URL] = ApplicationIndex.additionalApplications,
+        cacheURL: URL? = ApplicationIndex.cacheFileURL
+    ) {
+        self.roots = roots
+        self.additionalApplications = additionalApplications
+        self.cacheURL = cacheURL
         iconCache.countLimit = 128
-        applications = Self.loadCache()
+        applications = Self.loadCache(from: cacheURL)
         warmIcons(for: applications)
+        directoryMonitor = ApplicationDirectoryMonitor(roots: roots) { [weak self] in
+            guard let self else { return }
+            self.refreshPending = true
+            self.refresh()
+        }
         refresh()
 
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refresh()
             }
@@ -65,13 +87,12 @@ final class ApplicationIndex: ObservableObject {
 
     func refresh() {
         guard searchEnabled, !isRefreshing else { return }
+        refreshPending = false
         isRefreshing = true
 
-        let roots = Self.applicationRoots
-        let additionalApplications = Self.additionalApplications
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .utility).async { [weak self, roots, additionalApplications, cacheURL] in
             let discovered = Self.scanApplications(roots: roots, additionalApplications: additionalApplications)
-            Self.persistCache(discovered)
+            Self.persistCache(discovered, to: cacheURL)
 
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -80,14 +101,15 @@ final class ApplicationIndex: ObservableObject {
                 }
                 self.isRefreshing = false
                 self.lastRefreshCompletedAt = Date()
-                if self.searchEnabled { self.warmIcons(for: discovered) }
+                if self.refreshPending { self.refresh() }
+                else if self.searchEnabled { self.warmIcons(for: discovered) }
             }
         }
     }
 
     func refreshIfNeeded() {
         guard searchEnabled, !isRefreshing else { return }
-        guard Self.isRefreshDue(
+        guard refreshPending || Self.isRefreshDue(
             lastCompletedAt: lastRefreshCompletedAt,
             now: Date(),
             interval: refreshInterval
@@ -242,8 +264,8 @@ final class ApplicationIndex: ObservableObject {
         }
     }
 
-    private nonisolated static func loadCache() -> [IndexedApplication] {
-        guard let cacheURL = cacheFileURL,
+    private nonisolated static func loadCache(from cacheURL: URL?) -> [IndexedApplication] {
+        guard let cacheURL,
               let data = try? Data(contentsOf: cacheURL),
               let cached = try? JSONDecoder().decode([IndexedApplication].self, from: data) else {
             return []
@@ -256,8 +278,8 @@ final class ApplicationIndex: ObservableObject {
         }
     }
 
-    private nonisolated static func persistCache(_ applications: [IndexedApplication]) {
-        guard let cacheURL = cacheFileURL,
+    private nonisolated static func persistCache(_ applications: [IndexedApplication], to cacheURL: URL?) {
+        guard let cacheURL,
               let data = try? JSONEncoder().encode(applications) else { return }
 
         do {

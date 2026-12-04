@@ -30,6 +30,40 @@ final class ApplicationIndexTests: XCTestCase {
         ))
     }
 
+    @MainActor
+    func testApplicationIndexUpdatesWhenApplicationsFolderAppearsAndBundlesChange() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let applications = root.appendingPathComponent("Applications", isDirectory: true)
+        let index = ApplicationIndex(roots: [applications], additionalApplications: [], cacheURL: nil)
+        try await waitUntil { !index.isRefreshing }
+        XCTAssertTrue(index.applications.isEmpty)
+
+        let firstApp = applications.appendingPathComponent("Tools/First.app", isDirectory: true)
+        try makeApplicationBundle(at: firstApp, name: "First")
+        try await waitUntil { index.applications.map(\.name) == ["First"] }
+        XCTAssertEqual(index.applications.map(\.path), [firstApp.standardizedFileURL.path])
+
+        let secondApp = applications.appendingPathComponent("Tools/Second.app", isDirectory: true)
+        try makeApplicationBundle(at: secondApp, name: "Second")
+        try await waitUntil { index.applications.map(\.name) == ["First", "Second"] }
+        XCTAssertEqual(index.applications.map(\.name), ["First", "Second"])
+
+        try FileManager.default.removeItem(at: firstApp)
+        try await waitUntil { index.applications.map(\.name) == ["Second"] }
+        XCTAssertEqual(index.applications.map(\.name), ["Second"])
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<100 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     func testAdditionalApplicationBundleOutsideRootsIsIncluded() throws {
         try withDirectory { root in
             let scannedFolder = root.appendingPathComponent("Applications", isDirectory: true)
