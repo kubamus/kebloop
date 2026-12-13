@@ -18,8 +18,6 @@ cd kebloop
 
 The installer builds a release bundle, verifies its signature, installs it at `/Applications/Kebloop.app`, and opens the installed copy. Run the same command after pulling updates. Your preferences and clipboard history are stored outside the app bundle.
 
-The bundle includes the separately signed **Kebloop New File** Finder Sync extension. Enable it once in macOS extension settings to add Finder context-menu and toolbar actions; see [New files in Finder](usage.md#new-files-in-finder-macos). A plain `swift build` builds the launcher only; the packaging script compiles and embeds the extension.
-
 If `/Applications` is not writable, install for your user:
 
 ```sh

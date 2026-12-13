@@ -2064,7 +2064,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             case .chatHistory: showChatHistory()
             case .dictation: enter(.dictation)
             case .newNote: createNote()
-            case .newFile, .windowSearch, .menuSearch, .calendar, .joinNextMeeting, .selectedText, .raycastImport, .raycastExtensions, .windowLayouts: onCommand?(command)
+            case .windowSearch, .menuSearch, .calendar, .joinNextMeeting, .selectedText, .raycastImport, .raycastExtensions, .windowLayouts: onCommand?(command)
             case .scripts, .extensions: onCommand?(command)
             case .clipboard: enter(.clipboard)
             case .quicklinks: enter(.quicklinks)
