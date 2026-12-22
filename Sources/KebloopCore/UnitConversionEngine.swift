@@ -38,7 +38,16 @@ struct UnitConversionEngine {
                 if splitArithmetic(prefix) != nil {
                     return evaluateMixedArithmetic(prefix, targetUnitName: targetText)
                 }
-                guard let source = parseQuantity(prefix) else { continue }
+                guard let source = parseQuantity(prefix) else {
+                    // “kg to lbs” without an amount shows the value of one unit. Anything that is
+                    // not a pair of compatible units stays an ordinary search.
+                    if let sourceUnit = unit(named: prefix), let targetUnit = unit(named: targetText),
+                       sourceUnit.dimension == targetUnit.dimension, sourceUnit.symbol != targetUnit.symbol,
+                       case .result(let converted) = convert(1, from: sourceUnit, to: targetUnit) {
+                        return .resultWithClipboard(display: "1 \(sourceUnit.symbol) = \(converted)", clipboard: converted)
+                    }
+                    continue
+                }
 
                 guard let sourceUnit = unit(named: source.unit) else {
                     return .failure("Unknown unit “\(source.unit)”.")
@@ -50,22 +59,39 @@ struct UnitConversionEngine {
                     return .failure("Those units measure different things.")
                 }
 
-                let baseValue = source.value * sourceUnit.scale + sourceUnit.offset
-                guard baseValue.isFinite else {
-                    return .failure("The converted value is outside the supported range.")
-                }
-                if sourceUnit.dimension == .temperature, baseValue < -0.0000001 {
-                    return .failure("That temperature is below absolute zero.")
-                }
-                let value = (baseValue - targetUnit.offset) / targetUnit.scale
-                guard value.isFinite else {
-                    return .failure("The converted value is outside the supported range.")
-                }
-                return .result("\(format(value, locale: locale)) \(targetUnit.symbol)")
+                return convert(source.value, from: sourceUnit, to: targetUnit)
             }
         }
 
+        if let result = convertToCounterpart(input) { return result }
         return evaluateMixedArithmetic(input)
+    }
+
+    /// Converts a lone quantity such as “100kg” to the unit people usually want it in.
+    private func convertToCounterpart(_ input: String) -> SpecializedCalculation? {
+        guard let source = parseQuantity(input), !Self.searchLikeUnitNames.contains(source.unit.lowercased()),
+              let sourceUnit = unit(named: source.unit),
+              let targetName = Self.counterparts[sourceUnit.symbol], let targetUnit = unit(named: targetName),
+              case .result(let converted) = convert(source.value, from: sourceUnit, to: targetUnit) else { return nil }
+        return .resultWithClipboard(
+            display: "\(format(source.value, locale: locale)) \(sourceUnit.symbol) = \(converted)",
+            clipboard: converted
+        )
+    }
+
+    private func convert(_ amount: Double, from source: UnitDefinition, to target: UnitDefinition) -> SpecializedCalculation {
+        let baseValue = source.isReciprocal ? source.scale / amount : amount * source.scale + source.offset
+        guard baseValue.isFinite else {
+            return .failure("The converted value is outside the supported range.")
+        }
+        if source.dimension == .temperature, baseValue < -0.0000001 {
+            return .failure("That temperature is below absolute zero.")
+        }
+        let value = target.isReciprocal ? target.scale / baseValue : (baseValue - target.offset) / target.scale
+        guard value.isFinite else {
+            return .failure("The converted value is outside the supported range.")
+        }
+        return .result("\(format(value, locale: locale)) \(target.symbol)")
     }
 
     private func evaluateMixedArithmetic(_ input: String, targetUnitName: String? = nil) -> SpecializedCalculation {
@@ -73,6 +99,10 @@ struct UnitConversionEngine {
         guard let first = parseQuantity(expression.terms[0]), let firstUnit = unit(named: first.unit) else { return .notHandled }
         guard firstUnit.dimension != .temperature else {
             return .failure("Adding or subtracting absolute temperatures is not supported.")
+        }
+
+        guard firstUnit.dimension != .fuelEconomy else {
+            return .failure("Adding or subtracting fuel economy values is not supported.")
         }
 
         var total = first.value * firstUnit.scale
@@ -200,6 +230,42 @@ struct UnitConversionEngine {
             .joined(separator: " ")
     }
 
+    /// Without a target unit, “3d”, “4k”, or “5s” is more likely a search than a quantity.
+    private static let searchLikeUnitNames: Set<String> = ["d", "k", "s", "t", "w", "n", "j"]
+
+    /// Default target for a quantity typed without one, keyed by unit symbol.
+    private static let counterparts: [String: String] = [
+        "m": "ft", "km": "mi", "cm": "in", "mm": "in", "dm": "in",
+        "mi": "km", "yd": "m", "ft": "m", "in": "cm", "nmi": "km",
+        "mm²": "in²", "cm²": "in²", "m²": "ft²", "km²": "mi²", "ha": "ac",
+        "in²": "cm²", "ft²": "m²", "yd²": "m²", "mi²": "km²", "ac": "ha",
+        "mL": "fl oz", "cL": "fl oz", "dL": "cup", "L": "gal", "cm³": "in³", "m³": "ft³",
+        "tsp": "ml", "tbsp": "ml", "US fl oz": "ml", "US cup": "ml", "US pt": "ml", "US qt": "l", "US gal": "l",
+        "imp fl oz": "ml", "imp pt": "ml", "imp qt": "l", "imp gal": "l",
+        "in³": "cm³", "ft³": "m³", "yd³": "m³",
+        "g": "oz", "dag": "oz", "kg": "lb", "t": "lb", "oz": "g", "lb": "kg", "st": "kg",
+        "US ton": "kg", "imp ton": "kg", "ct": "g", "gr": "mg",
+        "°C": "°F", "°F": "°C", "K": "°C",
+        "min": "h", "h": "min", "d": "h", "wk": "d", "mo": "d", "yr": "d",
+        "m/s": "km/h", "km/h": "mph", "mph": "km/h", "kn": "km/h", "ft/s": "m/s", "km/s": "km/h",
+        "hPa": "mmhg", "kPa": "psi", "MPa": "psi", "bar": "psi", "atm": "kpa", "psi": "bar", "mmHg": "hpa", "inHg": "hpa",
+        "kJ": "kcal", "MJ": "kwh", "kcal": "kj", "kWh": "mj", "BTU": "kj",
+        "kW": "hp", "hp": "kw", "PS": "kw", "BTU/h": "w",
+        "kgf": "n", "lbf": "n", "N·m": "lb ft", "lb·ft": "n m", "kgf·m": "n m",
+        "rpm": "hz", "rad": "deg", "°": "rad",
+        "L/100 km": "mpg", "km/L": "mpg", "US mpg": "l/100km", "imp mpg": "l/100km",
+        "Mbps": "MB/s", "Gbps": "MB/s", "MB/s": "mbps", "GB/s": "gbps"
+    ]
+
+    /// Entries whose source or target is not a known unit of the same kind; checked by tests.
+    static var unresolvedCounterparts: [String] {
+        let engine = UnitConversionEngine(locale: Locale(identifier: "en_US_POSIX"))
+        return counterparts.filter { source, target in
+            guard let from = engine.unit(named: source), let to = engine.unit(named: target) else { return true }
+            return from.symbol != source || from.dimension != to.dimension || from.symbol == to.symbol
+        }.map(\.key).sorted()
+    }
+
     private static let units: [String: UnitDefinition] = {
         var units: [String: UnitDefinition] = [:]
 
@@ -218,6 +284,10 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "yd", dimension: length, scale: 0.9144), aliases: ["yd", "yard", "yards"])
         add(UnitDefinition(symbol: "ft", dimension: length, scale: 0.3048), aliases: ["ft", "foot", "feet"])
         add(UnitDefinition(symbol: "in", dimension: length, scale: 0.0254), aliases: ["in", "inch", "inches", "inchs"])
+        add(UnitDefinition(symbol: "dm", dimension: length, scale: 0.1), aliases: ["dm", "decimeter", "decimeters", "decimetre", "decimetres"])
+        add(UnitDefinition(symbol: "nmi", dimension: length, scale: 1_852), aliases: ["nmi", "nautical mile", "nautical miles"])
+        add(UnitDefinition(symbol: "au", dimension: length, scale: 149_597_870_700), aliases: ["au", "astronomical unit", "astronomical units"])
+        add(UnitDefinition(symbol: "ly", dimension: length, scale: 9_460_730_472_580_800), aliases: ["ly", "light year", "light years", "lightyear", "lightyears"])
 
         let area = UnitDimension.area
         add(UnitDefinition(symbol: "cm²", dimension: area, scale: 0.0001), aliases: ["cm²", "cm2", "cm^2", "square centimeter", "square centimeters", "square centimetre", "square centimetres"])
@@ -227,6 +297,9 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "mi²", dimension: area, scale: 2_589_988.110336), aliases: ["mi²", "mi2", "mi^2", "sq mi", "square mile", "square miles"])
         add(UnitDefinition(symbol: "ha", dimension: area, scale: 10_000), aliases: ["ha", "hectare", "hectares"])
         add(UnitDefinition(symbol: "ac", dimension: area, scale: 4_046.8564224), aliases: ["ac", "acre", "acres"])
+        add(UnitDefinition(symbol: "mm²", dimension: area, scale: 0.000001), aliases: ["mm²", "mm2", "mm^2", "sq mm", "square millimeter", "square millimeters", "square millimetre", "square millimetres"])
+        add(UnitDefinition(symbol: "in²", dimension: area, scale: 0.00064516), aliases: ["in²", "in2", "in^2", "sq in", "square inch", "square inches"])
+        add(UnitDefinition(symbol: "yd²", dimension: area, scale: 0.83612736), aliases: ["yd²", "yd2", "yd^2", "sq yd", "square yard", "square yards"])
 
         let volume = UnitDimension.volume
         // A US liquid gallon is 231 cubic inches. An imperial gallon is 4.54609 liters.
@@ -246,6 +319,12 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "imp pt", dimension: volume, scale: imperialGallon / 8), aliases: ["imp pt", "imperial pt", "imperial pint", "imperial pints", "uk pt", "uk pint", "uk pints"])
         add(UnitDefinition(symbol: "imp qt", dimension: volume, scale: imperialGallon / 4), aliases: ["imp qt", "imperial qt", "imperial quart", "imperial quarts", "uk qt", "uk quart", "uk quarts"])
         add(UnitDefinition(symbol: "imp gal", dimension: volume, scale: imperialGallon), aliases: ["imp gal", "imperial gal", "imperial gallon", "imperial gallons", "uk gal", "uk gallon", "uk gallons"])
+        add(UnitDefinition(symbol: "cL", dimension: volume, scale: 0.01), aliases: ["cl", "centiliter", "centiliters", "centilitre", "centilitres"])
+        add(UnitDefinition(symbol: "dL", dimension: volume, scale: 0.1), aliases: ["dl", "deciliter", "deciliters", "decilitre", "decilitres"])
+        add(UnitDefinition(symbol: "cm³", dimension: volume, scale: 0.001), aliases: ["cm³", "cm3", "cm^3", "cc", "cubic centimeter", "cubic centimeters", "cubic centimetre", "cubic centimetres"])
+        add(UnitDefinition(symbol: "in³", dimension: volume, scale: 0.016387064), aliases: ["in³", "in3", "in^3", "cu in", "cubic inch", "cubic inches"])
+        add(UnitDefinition(symbol: "ft³", dimension: volume, scale: 28.316846592), aliases: ["ft³", "ft3", "ft^3", "cu ft", "cubic foot", "cubic feet"])
+        add(UnitDefinition(symbol: "yd³", dimension: volume, scale: 764.554857984), aliases: ["yd³", "yd3", "yd^3", "cu yd", "cubic yard", "cubic yards"])
 
         let mass = UnitDimension.mass
         add(UnitDefinition(symbol: "g", dimension: mass, scale: 1), aliases: ["g", "gram", "grams"])
@@ -255,6 +334,13 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "lb", dimension: mass, scale: 453.59237), aliases: ["lb", "lbs", "pound", "pounds"])
         add(UnitDefinition(symbol: "oz", dimension: mass, scale: 28.349523125), aliases: ["oz", "ounce", "ounces"])
         add(UnitDefinition(symbol: "st", dimension: mass, scale: 6_350.29318), aliases: ["st", "stone", "stones"])
+        add(UnitDefinition(symbol: "dag", dimension: mass, scale: 10), aliases: ["dag", "dkg", "decagram", "decagrams", "dekagram", "dekagrams"])
+        add(UnitDefinition(symbol: "t", dimension: mass, scale: 1_000_000), aliases: ["t", "tonne", "tonnes", "metric ton", "metric tons"])
+        // Like the cooking measures, an unqualified ton is the US customary one.
+        add(UnitDefinition(symbol: "US ton", dimension: mass, scale: 907_184.74), aliases: ["ton", "tons", "us ton", "us tons", "short ton", "short tons"])
+        add(UnitDefinition(symbol: "imp ton", dimension: mass, scale: 1_016_046.9088), aliases: ["imp ton", "imp tons", "imperial ton", "imperial tons", "uk ton", "uk tons", "long ton", "long tons"])
+        add(UnitDefinition(symbol: "ct", dimension: mass, scale: 0.2), aliases: ["ct", "carat", "carats"])
+        add(UnitDefinition(symbol: "gr", dimension: mass, scale: 0.06479891), aliases: ["gr", "grain", "grains"])
 
         let duration = UnitDimension.duration
         add(UnitDefinition(symbol: "ms", dimension: duration, scale: 0.001), aliases: ["ms", "millisecond", "milliseconds"])
@@ -263,12 +349,19 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "h", dimension: duration, scale: 3_600), aliases: ["h", "hr", "hrs", "hour", "hours"])
         add(UnitDefinition(symbol: "d", dimension: duration, scale: 86_400), aliases: ["d", "day", "days"])
         add(UnitDefinition(symbol: "wk", dimension: duration, scale: 604_800), aliases: ["wk", "wks", "week", "weeks"])
+        add(UnitDefinition(symbol: "ns", dimension: duration, scale: 0.000000001), aliases: ["ns", "nanosecond", "nanoseconds"])
+        add(UnitDefinition(symbol: "µs", dimension: duration, scale: 0.000001), aliases: ["us", "µs", "μs", "microsecond", "microseconds"])
+        // Months and years use the average Gregorian length of 365.2425 days a year.
+        add(UnitDefinition(symbol: "mo", dimension: duration, scale: 365.2425 * 86_400 / 12), aliases: ["mo", "mth", "month", "months"])
+        add(UnitDefinition(symbol: "yr", dimension: duration, scale: 365.2425 * 86_400), aliases: ["yr", "yrs", "year", "years"])
 
         let speed = UnitDimension.speed
         add(UnitDefinition(symbol: "m/s", dimension: speed, scale: 1), aliases: ["m/s", "meter per second", "meters per second", "metre per second", "metres per second"])
         add(UnitDefinition(symbol: "km/h", dimension: speed, scale: 1_000 / 3_600), aliases: ["km/h", "kph", "kmph", "kilometer per hour", "kilometers per hour", "kilometre per hour", "kilometres per hour"])
         add(UnitDefinition(symbol: "mph", dimension: speed, scale: 1_609.344 / 3_600), aliases: ["mph", "mi/h", "mile per hour", "miles per hour"])
         add(UnitDefinition(symbol: "kn", dimension: speed, scale: 1_852 / 3_600), aliases: ["kn", "kt", "kts", "knot", "knots"])
+        add(UnitDefinition(symbol: "ft/s", dimension: speed, scale: 0.3048), aliases: ["ft/s", "fps", "foot per second", "feet per second"])
+        add(UnitDefinition(symbol: "km/s", dimension: speed, scale: 1_000), aliases: ["km/s", "kilometer per second", "kilometers per second", "kilometre per second", "kilometres per second"])
 
         let pressure = UnitDimension.pressure
         add(UnitDefinition(symbol: "Pa", dimension: pressure, scale: 1), aliases: ["pa", "pascal", "pascals"])
@@ -279,6 +372,63 @@ struct UnitConversionEngine {
         add(UnitDefinition(symbol: "bar", dimension: pressure, scale: 100_000), aliases: ["bar", "bars"])
         add(UnitDefinition(symbol: "atm", dimension: pressure, scale: 101_325), aliases: ["atm", "atmosphere", "atmospheres"])
         add(UnitDefinition(symbol: "psi", dimension: pressure, scale: 0.45359237 * 9.80665 / 0.00064516), aliases: ["psi", "pound per square inch", "pounds per square inch"])
+        add(UnitDefinition(symbol: "mmHg", dimension: pressure, scale: 133.322387415), aliases: ["mmhg", "millimeter of mercury", "millimeters of mercury"])
+        add(UnitDefinition(symbol: "Torr", dimension: pressure, scale: 101_325 / 760), aliases: ["torr"])
+        add(UnitDefinition(symbol: "inHg", dimension: pressure, scale: 3_386.388640341), aliases: ["inhg", "inch of mercury", "inches of mercury"])
+
+        let energy = UnitDimension.energy
+        add(UnitDefinition(symbol: "J", dimension: energy, scale: 1), aliases: ["j", "joule", "joules"])
+        add(UnitDefinition(symbol: "kJ", dimension: energy, scale: 1_000), aliases: ["kj", "kilojoule", "kilojoules"])
+        add(UnitDefinition(symbol: "MJ", dimension: energy, scale: 1_000_000), aliases: ["mj", "megajoule", "megajoules"])
+        add(UnitDefinition(symbol: "cal", dimension: energy, scale: 4.184), aliases: ["cal", "calorie", "calories"])
+        add(UnitDefinition(symbol: "kcal", dimension: energy, scale: 4_184), aliases: ["kcal", "kilocalorie", "kilocalories"])
+        add(UnitDefinition(symbol: "Wh", dimension: energy, scale: 3_600), aliases: ["wh", "watt hour", "watt hours"])
+        add(UnitDefinition(symbol: "kWh", dimension: energy, scale: 3_600_000), aliases: ["kwh", "kilowatt hour", "kilowatt hours"])
+        add(UnitDefinition(symbol: "MWh", dimension: energy, scale: 3_600_000_000), aliases: ["mwh", "megawatt hour", "megawatt hours"])
+        add(UnitDefinition(symbol: "BTU", dimension: energy, scale: 1_055.05585262), aliases: ["btu", "btus", "british thermal unit", "british thermal units"])
+        add(UnitDefinition(symbol: "eV", dimension: energy, scale: 1.602176634e-19), aliases: ["ev", "electronvolt", "electronvolts"])
+
+        let power = UnitDimension.power
+        add(UnitDefinition(symbol: "W", dimension: power, scale: 1), aliases: ["w", "watt", "watts"])
+        add(UnitDefinition(symbol: "kW", dimension: power, scale: 1_000), aliases: ["kw", "kilowatt", "kilowatts"])
+        add(UnitDefinition(symbol: "MW", dimension: power, scale: 1_000_000), aliases: ["mw", "megawatt", "megawatts"])
+        add(UnitDefinition(symbol: "GW", dimension: power, scale: 1_000_000_000), aliases: ["gw", "gigawatt", "gigawatts"])
+        add(UnitDefinition(symbol: "hp", dimension: power, scale: 550 * 0.3048 * 0.45359237 * 9.80665), aliases: ["hp", "bhp", "horsepower", "mechanical horsepower"])
+        add(UnitDefinition(symbol: "PS", dimension: power, scale: 75 * 9.80665), aliases: ["ps", "cv", "metric hp", "metric horsepower"])
+        add(UnitDefinition(symbol: "BTU/h", dimension: power, scale: 1_055.05585262 / 3_600), aliases: ["btu/h", "btu/hr", "btu per hour"])
+
+        let force = UnitDimension.force
+        add(UnitDefinition(symbol: "N", dimension: force, scale: 1), aliases: ["n", "newton", "newtons"])
+        add(UnitDefinition(symbol: "kN", dimension: force, scale: 1_000), aliases: ["kilonewton", "kilonewtons"])
+        add(UnitDefinition(symbol: "kgf", dimension: force, scale: 9.80665), aliases: ["kgf", "kilogram force"])
+        add(UnitDefinition(symbol: "lbf", dimension: force, scale: 0.45359237 * 9.80665), aliases: ["lbf", "pound force"])
+
+        let torque = UnitDimension.torque
+        add(UnitDefinition(symbol: "N·m", dimension: torque, scale: 1), aliases: ["n·m", "n m", "n*m", "newton meter", "newton meters", "newton metre", "newton metres"])
+        add(UnitDefinition(symbol: "kgf·m", dimension: torque, scale: 9.80665), aliases: ["kgf·m", "kgf m", "kgfm"])
+        add(UnitDefinition(symbol: "lb·ft", dimension: torque, scale: 0.45359237 * 9.80665 * 0.3048), aliases: ["lb·ft", "lb ft", "lbft", "lbf ft", "ft lb", "ftlb", "ft lbs", "foot pound", "foot pounds", "pound foot", "pound feet"])
+
+        let frequency = UnitDimension.frequency
+        add(UnitDefinition(symbol: "Hz", dimension: frequency, scale: 1), aliases: ["hz", "hertz"])
+        add(UnitDefinition(symbol: "kHz", dimension: frequency, scale: 1_000), aliases: ["khz", "kilohertz"])
+        add(UnitDefinition(symbol: "MHz", dimension: frequency, scale: 1_000_000), aliases: ["mhz", "megahertz"])
+        add(UnitDefinition(symbol: "GHz", dimension: frequency, scale: 1_000_000_000), aliases: ["ghz", "gigahertz"])
+        add(UnitDefinition(symbol: "rpm", dimension: frequency, scale: 1.0 / 60), aliases: ["rpm", "revolutions per minute"])
+
+        let angle = UnitDimension.angle
+        add(UnitDefinition(symbol: "°", dimension: angle, scale: 1), aliases: ["°", "deg", "degree", "degrees"])
+        add(UnitDefinition(symbol: "rad", dimension: angle, scale: 180 / Double.pi), aliases: ["rad", "radian", "radians"])
+        add(UnitDefinition(symbol: "gon", dimension: angle, scale: 0.9), aliases: ["gon", "grad", "gradian", "gradians"])
+        add(UnitDefinition(symbol: "turn", dimension: angle, scale: 360), aliases: ["turn", "turns", "revolution", "revolutions"])
+        add(UnitDefinition(symbol: "arcmin", dimension: angle, scale: 1.0 / 60), aliases: ["arcmin", "arcminute", "arcminutes"])
+        add(UnitDefinition(symbol: "arcsec", dimension: angle, scale: 1.0 / 3_600), aliases: ["arcsec", "arcsecond", "arcseconds"])
+
+        // The base is km/L. L/100 km is inversely proportional to it.
+        let fuelEconomy = UnitDimension.fuelEconomy
+        add(UnitDefinition(symbol: "km/L", dimension: fuelEconomy, scale: 1), aliases: ["km/l", "kilometers per liter", "kilometres per litre"])
+        add(UnitDefinition(symbol: "L/100 km", dimension: fuelEconomy, scale: 100, isReciprocal: true), aliases: ["l/100km", "l/100 km", "liters per 100 km", "litres per 100 km", "liters per 100 kilometers", "litres per 100 kilometres"])
+        add(UnitDefinition(symbol: "US mpg", dimension: fuelEconomy, scale: 1.609344 / usGallon), aliases: ["mpg", "us mpg", "miles per gallon"])
+        add(UnitDefinition(symbol: "imp mpg", dimension: fuelEconomy, scale: 1.609344 / imperialGallon), aliases: ["imp mpg", "imperial mpg", "uk mpg", "miles per imperial gallon"])
 
         let temperature = UnitDimension.temperature
         add(UnitDefinition(symbol: "°C", dimension: temperature, scale: 1, offset: 273.15), aliases: ["c", "°c", "ºc", "celsius", "centigrade", "degree c", "degrees c", "degree celsius", "degrees celsius"])
@@ -302,6 +452,8 @@ struct UnitConversionEngine {
         add("GB", 1_000_000_000)
         add("Tb", 1_000_000_000_000 / 8)
         add("TB", 1_000_000_000_000)
+        add("Pb", 1e15 / 8)
+        add("PB", 1e15)
         add("Kib", 1_024 / 8)
         add("KiB", 1_024)
         add("Mib", 1_048_576 / 8)
@@ -310,6 +462,13 @@ struct UnitConversionEngine {
         add("GiB", 1_073_741_824)
         add("Tib", 1_099_511_627_776 / 8)
         add("TiB", 1_099_511_627_776)
+        add("Pib", 1_125_899_906_842_624 / 8)
+        add("PiB", 1_125_899_906_842_624)
+
+        // Every size also has a transfer rate, such as MB/s or Mb/s.
+        for (symbol, size) in units {
+            units["\(symbol)/s"] = UnitDefinition(symbol: "\(symbol)/s", dimension: .dataRate, scale: size.scale)
+        }
         return units
     }()
 
@@ -324,19 +483,28 @@ struct UnitConversionEngine {
         add("MB", 1_000_000, ["megabyte", "megabytes"])
         add("GB", 1_000_000_000, ["gigabyte", "gigabytes"])
         add("TB", 1_000_000_000_000, ["terabyte", "terabytes"])
+        add("PB", 1e15, ["petabyte", "petabytes"])
         add("KiB", 1_024, ["kibibyte", "kibibytes"])
         add("MiB", 1_048_576, ["mebibyte", "mebibytes"])
         add("GiB", 1_073_741_824, ["gibibyte", "gibibytes"])
         add("TiB", 1_099_511_627_776, ["tebibyte", "tebibytes"])
+        add("PiB", 1_125_899_906_842_624, ["pebibyte", "pebibytes"])
         add("b", 1 / 8, ["bit", "bits"])
         add("kb", 1_000 / 8, ["kilobit", "kilobits"])
         add("Mb", 1_000_000 / 8, ["megabit", "megabits"])
         add("Gb", 1_000_000_000 / 8, ["gigabit", "gigabits"])
         add("Tb", 1_000_000_000_000 / 8, ["terabit", "terabits"])
+        add("Pb", 1e15 / 8, ["petabit", "petabits"])
         add("Kib", 1_024 / 8, ["kibibit", "kibibits"])
         add("Mib", 1_048_576 / 8, ["mebibit", "mebibits"])
         add("Gib", 1_073_741_824 / 8, ["gibibit", "gibibits"])
         add("Tib", 1_099_511_627_776 / 8, ["tebibit", "tebibits"])
+        add("Pib", 1_125_899_906_842_624 / 8, ["pebibit", "pebibits"])
+
+        // The “bps” abbreviations always count bits, so their case does not matter.
+        for (symbol, scale) in [("b", 1.0), ("kb", 1e3), ("Mb", 1e6), ("Gb", 1e9), ("Tb", 1e12)] {
+            names["\(symbol)ps".lowercased()] = UnitDefinition(symbol: "\(symbol)ps", dimension: .dataRate, scale: scale / 8)
+        }
         return names
     }()
 }
@@ -351,6 +519,14 @@ private enum UnitDimension: Equatable {
     case duration
     case speed
     case pressure
+    case energy
+    case power
+    case force
+    case torque
+    case frequency
+    case angle
+    case fuelEconomy
+    case dataRate
 }
 
 private struct UnitDefinition {
@@ -358,4 +534,6 @@ private struct UnitDefinition {
     let dimension: UnitDimension
     let scale: Double
     var offset: Double = 0
+    /// The base value is `scale / amount` instead of `amount * scale`.
+    var isReciprocal = false
 }

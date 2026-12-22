@@ -93,6 +93,82 @@ final class CalculatorTests: XCTestCase {
         }
     }
 
+    func testAdditionalEverydayUnits() throws {
+        XCTAssertEqual(try result(for: "10 kg to lbs"), "22.0462262185 lb")
+        XCTAssertEqual(try result(for: "10kg to lbs"), "22.0462262185 lb")
+        XCTAssertEqual(try result(for: "2 t to kg"), "2000 kg")
+        XCTAssertEqual(try result(for: "1 ton to lb"), "2000 lb")
+        XCTAssertEqual(try result(for: "25 dag to g"), "250 g")
+        XCTAssertEqual(try result(for: "1 nmi to km"), "1.852 km")
+        XCTAssertEqual(try result(for: "1 yd² to ft²"), "9 ft²")
+        XCTAssertEqual(try result(for: "1 ft³ to in³"), "1728 in³")
+        XCTAssertEqual(try result(for: "250 cc to dL"), "2.5 dL")
+        XCTAssertEqual(try result(for: "1 year to days"), "365.2425 d")
+        XCTAssertEqual(try result(for: "1 year to months"), "12 mo")
+        XCTAssertEqual(try result(for: "5 us to ns"), "5000 ns")
+        XCTAssertEqual(try result(for: "1 kWh to MJ"), "3.6 MJ")
+        XCTAssertEqual(try result(for: "500 kcal to kJ"), "2092 kJ")
+        XCTAssertEqual(try result(for: "100 hp to kW"), "74.5699871582 kW")
+        XCTAssertEqual(try result(for: "100 PS to kW"), "73.549875 kW")
+        XCTAssertEqual(try result(for: "1 kgf to N"), "9.80665 N")
+        XCTAssertEqual(try result(for: "100 lb ft to N·m"), "135.581794833 N·m")
+        XCTAssertEqual(try result(for: "3000 rpm to Hz"), "50 Hz")
+        XCTAssertEqual(try result(for: "180° to rad"), "3.14159265359 rad")
+        XCTAssertEqual(try result(for: "1 turn to degrees"), "360 °")
+        XCTAssertEqual(try result(for: "8 L/100km to mpg"), "29.4018229167 US mpg")
+        XCTAssertEqual(try result(for: "30 mpg to L/100 km"), "7.84048611111 L/100 km")
+        XCTAssertEqual(try result(for: "5 L/100 km to km/L"), "20 km/L")
+        XCTAssertEqual(try result(for: "100 Mbps to MB/s"), "12.5 MB/s")
+        XCTAssertEqual(try result(for: "1 gbps to Mb/s"), "1000 Mb/s")
+        XCTAssertEqual(try result(for: "1 PB to TB"), "1000 TB")
+        XCTAssertEqual(try result(for: "760 mmHg to atm"), "1.00000014247 atm")
+
+        for expression in ["0 mpg to L/100km", "5 mpg + 3 mpg", "1 Mbps to MB", "10 N to J"] {
+            guard case .failure = calculator.evaluate(expression) else {
+                XCTFail("Expected a failure for \(expression)")
+                continue
+            }
+        }
+    }
+
+    func testUnitPairsWithoutAnAmountConvertOneUnit() throws {
+        guard case .result(let calculation) = calculator.evaluate("kg to lbs") else {
+            return XCTFail("A bare unit pair should convert one unit")
+        }
+        XCTAssertEqual(calculation.display, "1 kg = 2.20462262185 lb")
+        XCTAssertEqual(calculation.clipboard, "2.20462262185 lb")
+        XCTAssertEqual(try result(for: "ft to in"), "1 ft = 12 in")
+
+        for query in ["notes to kg", "day to day", "kg to km", "kg to"] {
+            guard case .none = calculator.evaluate(query) else {
+                XCTFail("Ordinary text should stay a search: \(query)")
+                continue
+            }
+        }
+    }
+
+    func testLoneQuantitiesConvertToTheirCounterpart() throws {
+        XCTAssertEqual(try result(for: "100kg"), "100 kg = 220.462262185 lb")
+        XCTAssertEqual(try result(for: "10 lbs"), "10 lb = 4.5359237 kg")
+        XCTAssertEqual(try result(for: "-40 C"), "-40 °C = -40 °F")
+        XCTAssertEqual(try result(for: "1/2 cup"), "0.5 US cup = 118.29411825 mL")
+        XCTAssertEqual(try result(for: "5 in"), "5 in = 12.7 cm")
+        XCTAssertEqual(try result(for: "90 min"), "90 min = 1.5 h")
+        XCTAssertEqual(try result(for: "100 Mbps"), "100 Mbps = 12.5 MB/s")
+        guard case .result(let calculation) = calculator.evaluate("100kg") else { return XCTFail("Expected a result") }
+        XCTAssertEqual(calculation.clipboard, "220.462262185 lb")
+
+        for query in ["3d", "4K", "5s", "-300 C", "100", "100 kilo", "kg"] {
+            if case .result(let calculation) = calculator.evaluate(query) {
+                XCTAssertFalse(calculation.display.contains(" = "), "Should not convert \(query)")
+            }
+        }
+    }
+
+    func testEveryCounterpartResolves() {
+        XCTAssertEqual(UnitConversionEngine.unresolvedCounterparts, [])
+    }
+
     func testSpeedPressureAndAreaConversions() throws {
         XCTAssertEqual(try result(for: "60 mph to km/h"), "96.56064 km/h")
         XCTAssertEqual(try result(for: "10 knots to kph"), "18.52 km/h")

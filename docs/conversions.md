@@ -15,21 +15,34 @@ Write a number, a unit, and `to`, `in`, or `as` followed by the destination unit
 60 mph to km/h
 100 psi to bar
 100 ft² to m²
+8 L/100km to mpg
 ```
+
+Leave out the number to convert one unit: `kg to lbs` shows `1 kg = 2.20462262185 lb`.
+
+Leave out the target to use the unit's usual counterpart: `100kg` shows pounds, `10 lbs` shows kilograms, and `20 °C` shows Fahrenheit. Less common units need an explicit target, as do the short names `d`, `k`, `s`, `t`, `w`, `n`, and `j`, so that searches such as `3d` or `4k` are left alone.
 
 Unit names are case-insensitive except for data-unit symbols. You can use singular or plural names for the listed units.
 
 | Dimension | Supported units and common aliases |
 | --- | --- |
-| Length | `m`, meter/metre; `km`, kilometer/kilometre; `cm`, centimeter/centimetre; `mm`, millimeter/millimetre; `µm`/`um`, micrometer/micrometre/micron; `nm`, nanometer/nanometre; `mi`, mile; `yd`, yard; `ft`, foot/feet; `in`, inch/inches (`inchs` is also accepted) |
-| Mass | `g`, gram; `kg`, kilogram; `mg`, milligram; `µg`/`ug`/`mcg`, microgram; `lb`/`lbs`, pound; `oz`, ounce; `st`, stone |
+| Length | `m`, meter/metre; `km`, kilometer/kilometre; `cm`, centimeter/centimetre; `mm`, millimeter/millimetre; `µm`/`um`, micrometer/micrometre/micron; `nm`, nanometer/nanometre; `mi`, mile; `yd`, yard; `ft`, foot/feet; `in`, inch/inches (`inchs` is also accepted); `dm`; `nmi`, nautical mile; `au`; `ly`, light year |
+| Mass | `g`, gram; `kg`, kilogram; `mg`, milligram; `µg`/`ug`/`mcg`, microgram; `lb`/`lbs`, pound; `oz`, ounce; `st`, stone; `dag`/`dkg`, decagram; `t`, tonne/metric ton; `ton` (US short ton), `imp ton` (long ton); `ct`, carat; `gr`, grain |
 | Temperature | `°C`/`C`, Celsius/centigrade; `°F`/`F`, Fahrenheit; `K`, kelvin |
-| Data | Bits and bytes from base through tera: `b`/`B`, `kb`/`kB`, `Mb`/`MB`, `Gb`/`GB`, `Tb`/`TB`, plus binary `Kib`/`KiB`, `Mib`/`MiB`, `Gib`/`GiB`, and `Tib`/`TiB`. Full names such as `byte`, `megabyte`, and `mebibit` are also accepted. |
-| Volume | `mL`, `L`, `tsp`, `tbsp`, `fl oz`, `cup`, `pt`, `qt`, `gal`; unqualified cooking measures use US customary units. |
-| Speed | `m/s`, `km/h`/`kph`, `mph`, knots |
-| Pressure | `Pa`, `hPa`, `kPa`, `MPa`, `bar`, `mbar`, `atm`, `psi` |
-| Area | `m²`, `cm²`, `km²`, `ft²`, square units, hectares, acres |
-| Duration | `ms`, `s`/`sec`, `min`, `h`/`hr`, `d`, and `wk`, with singular and plural names. A day is 24 hours and a week is 7 days. |
+| Data | Bits and bytes from base through peta: `b`/`B`, `kb`/`kB`, `Mb`/`MB`, `Gb`/`GB`, `Tb`/`TB`, plus binary `Kib`/`KiB`, `Mib`/`MiB`, `Gib`/`GiB`, `Tib`/`TiB`, and `Pib`/`PiB`. Full names such as `byte`, `megabyte`, and `mebibit` are also accepted. |
+| Data rate | `bps`, `kbps`, `Mbps`, `Gbps`, `Tbps` in any case, plus any data symbol followed by `/s`, such as `MB/s` or `Mb/s` |
+| Volume | `mL`, `cL`, `dL`, `L`, `cm³`/`cc`, `m³`, `in³`, `ft³`, `yd³`, `tsp`, `tbsp`, `fl oz`, `cup`, `pt`, `qt`, `gal`; unqualified cooking measures use US customary units. |
+| Speed | `m/s`, `km/h`/`kph`, `mph`, knots, `ft/s`, `km/s` |
+| Pressure | `Pa`, `hPa`, `kPa`, `MPa`, `bar`, `mbar`, `atm`, `psi`, `mmHg`, `Torr`, `inHg` |
+| Energy | `J`, `kJ`, `MJ`, `cal`, `kcal`, `Wh`, `kWh`, `MWh`, `BTU`, `eV`. A food “Calorie” is a `kcal`. |
+| Power | `W`, `kW`, `MW`, `GW`, `hp` (mechanical), `PS`/metric hp, `BTU/h` |
+| Force | `N`, `kgf`, `lbf`, kilonewton (`kN` means knots) |
+| Torque | `N·m`/`N m`, `kgf·m`, `lb ft`/`ft lb`. `Nm` without a space means nanometers. |
+| Frequency | `Hz`, `kHz`, `MHz`, `GHz`, `rpm` |
+| Angle | `°`/`deg`, `rad`, `gon`, turn, `arcmin`, `arcsec` |
+| Fuel economy | `L/100 km`, `km/L`, `mpg` (US), `imp mpg` |
+| Area | `m²`, `mm²`, `cm²`, `km²`, `in²`, `ft²`, `yd²`, square units, hectares, acres |
+| Duration | `ms`, `s`/`sec`, `min`, `h`/`hr`, `d`, and `wk`, with singular and plural names. A day is 24 hours and a week is 7 days. Also `ns`, `µs`, `mo`, and `yr`; a year averages 365.2425 days and a month is one twelfth of that. |
 
 Data symbols are case-sensitive: `b` means bit and `B` means byte; `MB` is a decimal megabyte, while `MiB` is a binary mebibyte. Temperature conversions include the Fahrenheit and Celsius offsets and reject values below absolute zero. Units from different dimensions cannot be converted to each other.
 
@@ -41,7 +54,7 @@ Durations can be converted with the same syntax, for example `90 minutes to hour
 3 ft - 4 in
 ```
 
-Mixed-unit arithmetic supports addition and subtraction. It does not combine absolute temperatures.
+Mixed-unit arithmetic supports addition and subtraction. It does not combine absolute temperatures or fuel economy values.
 
 A comma or a period can be used as the decimal mark in conversion input. A comma is always decimal input (`1,5 km` means one and a half kilometers); grouping separators are not accepted. The displayed decimal mark follows the current locale. Existing arithmetic expressions keep their current parsing and output behavior.
 
