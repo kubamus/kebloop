@@ -224,7 +224,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         shortcuts.reload(register: false); commandShortcuts.reload(register: false)
         shortcuts.resume(); commandShortcuts.resume()
     }
-    private func automationWindow<V: View>(title: String, view: V, onClose: (() -> Void)? = nil) {
+    @discardableResult
+    private func automationWindow<V: View>(title: String, view: V, onClose: (() -> Void)? = nil) -> NSWindow {
         launcher.dismiss(restoreFocus: false)
         automationWindows.removeAll { !$0.isVisible }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 640), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -234,6 +235,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workflowCleanup[ObjectIdentifier(window)] = onClose
         window.contentView = NSHostingView(rootView: view)
         automationWindows.append(window); window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        return window
     }
     private func runScript(_ command: ScriptCommand, arguments: [String] = []) {
         automationWindow(title: command.title, view: ScriptOutputView(store: scripts))
@@ -244,6 +246,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func handleCommand(_ command: LauncherCommand) {
         switch command {
+        case .systemUsage:
+            if let window = automationWindows.first(where: { $0.identifier?.rawValue == command.id }) {
+                launcher.dismiss(restoreFocus: false)
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            } else {
+                let window = automationWindow(title: command.title, view: SystemUsageView())
+                window.identifier = .init(command.id)
+                let closeButton = window.standardWindowButton(.closeButton)
+                closeButton?.keyEquivalent = "w"
+                closeButton?.keyEquivalentModifierMask = .command
+                applyWindowAppearance()
+                window.setContentSize(NSSize(width: 760, height: 540))
+                window.center()
+            }
         case .calendar:
             automationWindow(title: command.title, view: CalendarMeetingSettingsView(service: calendarMeetings))
         case .joinNextMeeting:

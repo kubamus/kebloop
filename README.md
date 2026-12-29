@@ -15,6 +15,7 @@ Open apps, find files, run calculations, and reach your clipboard, quicklinks, s
 - Clipboard history for text, images, and rich text, with pins and privacy controls.
 - Quicklinks, reusable snippets, and a searchable emoji picker.
 - App controls, system actions, and window management.
+- Search for **Usage and Temperatures** to see the six busiest apps by CPU and memory, plus available hardware temperatures. Press **⌘1** in that window to switch app percentages between the whole CPU (default) and a single core.
 - Inline Local Assistant chat with Apple Foundation Models on macOS 26 with Apple Intelligence, plus prompt handoff to ChatGPT or Claude. Each Tab press starts a fresh conversation; use the Chat History command to browse, continue, or remove saved conversations.
 - macOS window/menu search, meeting commands, selected-text tools, Markdown notes, dictionary, and on-device dictation.
 - Raycast JSON export migration, script compatibility, and saved window layouts on macOS.

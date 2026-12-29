@@ -188,6 +188,7 @@ struct HelpView: View {
         case .converter: L("Convert currencies, units, and time zones. Press Return to copy the result.")
         case .browse: L("Search the available built-in commands, quicklinks, and selected Apple Shortcuts.")
         case .help: L("Read command examples and see which features and shortcuts are currently available.")
+        case .systemUsage: L("View CPU, memory, top apps and temperatures.")
         case .onboarding: L("Review login startup and clipboard history choices, and learn how to use Local Assistant.")
         case .profiles: L("Switch between saved work and personal settings profiles.")
         case .webSearch: L("Send your query to a configured web search template after you choose the result.")
@@ -212,6 +213,7 @@ struct HelpView: View {
         case .converter: "100 USD to PLN"
         case .browse: "commands"
         case .help: "help"
+        case .systemUsage: "cpu"
         case .onboarding: "welcome"
         case .profiles: "profiles"
         case .webSearch: L("web Warsaw cafés")

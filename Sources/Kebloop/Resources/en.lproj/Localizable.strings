@@ -747,3 +747,14 @@
 "Enter an amount and units. Press Return to copy the result." = "Enter an amount and units. Press Return to copy the result.";
 "Convert currencies, units, and time zones. Press Return to copy the result." = "Convert currencies, units, and time zones. Press Return to copy the result.";
 "Pin supported results with ⌘K in the launcher. Favorites appear here." = "Pin supported results with ⌘K in the launcher. Favorites appear here.";
+"Usage and Temperatures" = "Usage and Temperatures";
+"View CPU, memory, top apps and temperatures." = "View CPU, memory, top apps and temperatures.";
+"Memory" = "Memory";
+"Battery" = "Battery";
+"Temperatures" = "Temperatures";
+"Temperature sensors unavailable" = "Temperature sensors unavailable";
+"No app data available" = "No app data available";
+"App CPU per core" = "App CPU per core";
+"App CPU across all cores" = "App CPU across all cores";
+"Switch between whole CPU and per-core percentages" = "Switch between whole CPU and per-core percentages";
+"Updates every 3 seconds." = "Updates every 3 seconds.";

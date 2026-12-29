@@ -4,7 +4,7 @@ import Combine
 
 // Raw values are persisted identifiers; keep them stable across releases.
 enum LauncherCommand: String, CaseIterable, Identifiable {
-    case converter
+    case systemUsage, converter
     case newNote, windowSearch, menuSearch, calendar, joinNextMeeting, selectedText, notes, dictionary, dictation, raycastImport, raycastExtensions, windowLayouts
     case lock, sleep, restart, logOut, toggleMute, toggleAppearance, leftHalf, rightHalf, maximizeWindow, centerWindow, restoreWindow, nextDisplay, calculationHistory
     case topHalf, bottomHalf, topLeftQuarter, topRightQuarter, bottomLeftQuarter, bottomRightQuarter, leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds, previousDisplay
@@ -60,6 +60,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .settings: L("Open Settings")
         case .shutdown: L("Shut Down…")
         case .browse: L("Browse Commands")
+        case .systemUsage: L("Usage and Temperatures")
         case .help: L("Help")
         case .onboarding: L("Welcome to Kebloop")
         case .profiles: L("Profiles")
@@ -118,6 +119,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .settings: "gearshape"
         case .shutdown: "power"
         case .browse: "square.grid.2x2"
+        case .systemUsage: "gauge.with.dots.needle.67percent"
         case .help: "questionmark.circle"
         case .onboarding: "sparkles"
         case .profiles: "person.crop.circle"
@@ -176,6 +178,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .settings: ["ustawienia", "preferencje", "settings", "preferences", "open settings", "kebloop settings", "kebloop preferences", "ustawienia kebloop"]
         case .shutdown: ["wyłącz", "zamknij komputer", "shutdown", "shut down", "power off", "turn off"]
         case .browse: ["polecenia", "przeglądaj", "browse", "commands", "all commands"]
+        case .systemUsage: ["usage", "temperatures", "system monitor", "activity monitor", "stats", "cpu", "ram", "memory", "thermal", "pamięć", "temperatura", "zużycie"]
         case .help: ["pomoc", "poradnik", "help", "guide"]
         case .onboarding: ["witaj", "samouczek", "welcome", "onboarding", "tutorial"]
         case .profiles: ["profile", "przełącz profil", "profiles", "switch profile"]

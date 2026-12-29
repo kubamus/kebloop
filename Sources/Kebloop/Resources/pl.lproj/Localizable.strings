@@ -748,3 +748,14 @@
 "Enter an amount and units. Press Return to copy the result." = "Wpisz kwotę lub wartość wraz z jednostkami. Naciśnij Return, aby skopiować wynik.";
 "Convert currencies, units, and time zones. Press Return to copy the result." = "Przeliczaj waluty, jednostki i strefy czasowe. Naciśnij Return, aby skopiować wynik.";
 "Pin supported results with ⌘K in the launcher. Favorites appear here." = "Przypnij obsługiwane wyniki za pomocą ⌘K w launcherze. Ulubione pojawią się tutaj.";
+"Usage and Temperatures" = "Użycie zasobów i temperatury";
+"View CPU, memory, top apps and temperatures." = "Sprawdź użycie procesora i pamięci, najbardziej obciążające aplikacje oraz temperatury.";
+"Memory" = "Pamięć";
+"Battery" = "Bateria";
+"Temperatures" = "Temperatury";
+"Temperature sensors unavailable" = "Czujniki temperatury są niedostępne";
+"No app data available" = "Brak danych o aplikacjach";
+"App CPU per core" = "CPU aplikacji na rdzeń";
+"App CPU across all cores" = "CPU aplikacji na wszystkich rdzeniach";
+"Switch between whole CPU and per-core percentages" = "Przełącz między całym procesorem a jednym rdzeniem";
+"Updates every 3 seconds." = "Odświeżanie co 3 sekundy.";

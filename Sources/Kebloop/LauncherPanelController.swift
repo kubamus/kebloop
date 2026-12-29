@@ -2071,7 +2071,7 @@ final class LauncherPanelController: NSObject, NSTextFieldDelegate, NSWindowDele
             case .emoji: onEmoji?()
             case .settings: onSettings?()
             case .webSearch: enter(.webSearch)
-            case .browse, .help, .onboarding, .profiles, .appleShortcuts: onCommand?(command)
+            case .systemUsage, .browse, .help, .onboarding, .profiles, .appleShortcuts: onCommand?(command)
             case .lock, .sleep, .restart, .logOut, .toggleMute, .toggleAppearance, .leftHalf, .rightHalf, .maximizeWindow, .centerWindow, .restoreWindow, .nextDisplay, .topHalf, .bottomHalf, .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter, .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds, .previousDisplay: break
             case .shutdown:
                 do {
